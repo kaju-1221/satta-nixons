@@ -55,7 +55,7 @@ export default async function LineupSharePage({
     ? []
     : rows.filter((r) => r.batting_order == null);
   const pitcherRows = rows
-    .filter((r) => r.pitcher_order != null || (r.innings_played || 0) > 0)
+    .filter((r) => (r.innings_played || 0) >= 1)
     .sort(
       (a, b) =>
         (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||

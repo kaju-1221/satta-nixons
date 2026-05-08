@@ -8,11 +8,17 @@ type Props = {
   gameId: string;
   initialRows: LineupRow[];
   innings: number;
+  battingMode: "all" | "nine";
 };
 
 const ALL_POSITIONS: (Position | "BENCH")[] = [...POSITIONS, "BENCH"];
 
-export default function LineupEditor({ gameId, initialRows, innings }: Props) {
+export default function LineupEditor({
+  gameId,
+  initialRows,
+  innings,
+  battingMode,
+}: Props) {
   const [rows, setRows] = useState<LineupRow[]>(initialRows);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -24,7 +30,7 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
     if (target < 0 || target >= rows.length) return;
     const copy = [...rows];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
-    setRows(reassignBattingOrder(copy));
+    setRows(reassignBattingOrder(copy, battingMode));
   }
 
   function changePosition(playerId: string, pos: Position | "BENCH") {
@@ -38,7 +44,8 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                 start_inning: pos === "BENCH" ? null : (r.start_inning ?? 1),
               }
             : r
-        )
+        ),
+        battingMode
       )
     );
   }
@@ -122,10 +129,9 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
   }
 
   const totalIp = rows.reduce((sum, r) => sum + (r.innings_played || 0), 0);
-  // 投手起用に表示する条件: pitcher_order が設定されている (= 自動生成で投手として認識された)
-  // または手動で IP に値を入れた選手
+  // 投手起用に表示する条件: 登板回数(IP)が 1 以上の選手のみ
   const pitcherRows = rows
-    .filter((r) => r.pitcher_order != null || (r.innings_played || 0) > 0)
+    .filter((r) => (r.innings_played || 0) >= 1)
     .sort(
       (a, b) =>
         (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
@@ -135,29 +141,29 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
   return (
     <div className="space-y-4">
       {/* オーダー編集 */}
-      <div className="pawapro-panel p-4 overflow-x-auto">
-        <table className="w-full text-base min-w-[760px]">
+      <div className="pawapro-panel p-3 sm:p-4">
+        <table className="w-full text-sm sm:text-base table-fixed">
           <thead>
             <tr className="text-left text-sm text-zinc-600 border-b-2 border-zinc-200">
-              <th className="py-2 w-10">打順</th>
-              <th className="py-2">選手</th>
-              <th className="py-2 w-24">守備(前)</th>
-              <th className="py-2 w-32 text-center">交代後 / イニング</th>
-              <th className="py-2 w-24 text-center">出場〜退場</th>
-              <th className="py-2 w-16 text-center">投手IP</th>
-              <th className="py-2 w-16 text-center">並替</th>
+              <th className="py-2 w-9 text-center">#</th>
+              <th className="py-2 w-[68px] sm:w-auto">選手</th>
+              <th className="py-2 w-14 sm:w-20 text-center">守備</th>
+              <th className="py-2 w-16 sm:w-24 text-center">交代後</th>
+              <th className="py-2 w-16 sm:w-24 text-center">出〜退</th>
+              <th className="py-2 w-10 sm:w-14 text-center">IP</th>
+              <th className="py-2 w-14 sm:w-20 text-center">並替</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.player_id} className="border-b border-zinc-100">
-                <td className="py-2 font-display text-xl text-[var(--pawapro-navy)]">
+                <td className="py-2 font-display text-lg sm:text-xl text-[var(--pawapro-navy)] text-center">
                   {r.batting_order ?? "—"}
                 </td>
-                <td className="py-2 font-bold whitespace-nowrap">
+                <td className="py-2 font-bold truncate text-sm sm:text-base">
                   {r.player_name}
                 </td>
-                <td className="py-2">
+                <td className="py-2 text-center">
                   <select
                     value={r.position}
                     onChange={(e) =>
@@ -166,16 +172,16 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                         e.target.value as Position | "BENCH"
                       )
                     }
-                    className="rounded border-2 border-zinc-300 px-2 py-1 text-sm font-bold"
+                    className="w-full rounded border-2 border-zinc-300 px-1 py-1 text-sm font-bold"
                   >
                     {ALL_POSITIONS.map((p) => (
                       <option key={p} value={p}>
-                        {p === "BENCH" ? "控え" : p}
+                        {p === "BENCH" ? "控" : p}
                       </option>
                     ))}
                   </select>
                 </td>
-                <td className="py-2 text-center whitespace-nowrap">
+                <td className="py-2 text-center">
                   <select
                     value={r.second_position ?? "NONE"}
                     onChange={(e) =>
@@ -185,12 +191,12 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                       )
                     }
                     disabled={r.position === "BENCH"}
-                    className="rounded border-2 border-zinc-300 px-1 py-1 text-xs font-bold"
+                    className="w-full rounded border-2 border-zinc-300 px-0.5 py-1 text-xs font-bold"
                   >
-                    <option value="NONE">変更なし</option>
+                    <option value="NONE">—</option>
                     {ALL_POSITIONS.map((p) => (
                       <option key={p} value={p}>
-                        →{p === "BENCH" ? "控え" : p}
+                        {p === "BENCH" ? "控" : p}
                       </option>
                     ))}
                   </select>
@@ -207,38 +213,43 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                           e.target.value
                         )
                       }
-                      className="ml-1 w-10 rounded border-2 border-zinc-300 px-1 py-0.5 text-center font-bold tabular-nums text-xs"
+                      className="mt-0.5 w-full rounded border-2 border-zinc-300 px-0.5 py-0.5 text-center font-bold tabular-nums text-xs"
                       placeholder="回"
-                      title="交代するイニング"
                     />
                   )}
                 </td>
-                <td className="py-2 text-center text-sm whitespace-nowrap">
-                  <input
-                    type="number"
-                    min={1}
-                    max={innings}
-                    value={r.start_inning ?? ""}
-                    onChange={(e) =>
-                      changeNumber(r.player_id, "start_inning", e.target.value)
-                    }
-                    className="w-10 rounded border-2 border-zinc-300 px-1 py-0.5 text-center font-bold tabular-nums"
-                    placeholder="1"
-                    disabled={r.position === "BENCH"}
-                  />
-                  <span className="mx-0.5">〜</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={innings}
-                    value={r.end_inning ?? ""}
-                    onChange={(e) =>
-                      changeNumber(r.player_id, "end_inning", e.target.value)
-                    }
-                    className="w-10 rounded border-2 border-zinc-300 px-1 py-0.5 text-center font-bold tabular-nums"
-                    placeholder="末"
-                    disabled={r.position === "BENCH"}
-                  />
+                <td className="py-2 text-center">
+                  <div className="flex items-center justify-center gap-0.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={innings}
+                      value={r.start_inning ?? ""}
+                      onChange={(e) =>
+                        changeNumber(
+                          r.player_id,
+                          "start_inning",
+                          e.target.value
+                        )
+                      }
+                      className="w-6 sm:w-9 rounded border-2 border-zinc-300 px-0 py-0.5 text-center font-bold tabular-nums text-xs"
+                      placeholder="1"
+                      disabled={r.position === "BENCH"}
+                    />
+                    <span className="text-xs">〜</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={innings}
+                      value={r.end_inning ?? ""}
+                      onChange={(e) =>
+                        changeNumber(r.player_id, "end_inning", e.target.value)
+                      }
+                      className="w-6 sm:w-9 rounded border-2 border-zinc-300 px-0 py-0.5 text-center font-bold tabular-nums text-xs"
+                      placeholder="末"
+                      disabled={r.position === "BENCH"}
+                    />
+                  </div>
                 </td>
                 <td className="py-2 text-center">
                   <input
@@ -254,14 +265,14 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                         e.target.value
                       )
                     }
-                    className="w-12 rounded border-2 border-zinc-300 px-1 py-1 text-center text-sm font-bold tabular-nums"
+                    className="w-8 sm:w-12 rounded border-2 border-zinc-300 px-0.5 py-1 text-center text-sm font-bold tabular-nums"
                   />
                 </td>
                 <td className="py-2 text-center whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => move(r.player_id, -1)}
-                    className="px-1.5 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
+                    className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
                     aria-label="上へ"
                   >
                     ▲
@@ -269,7 +280,7 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
                   <button
                     type="button"
                     onClick={() => move(r.player_id, 1)}
-                    className="px-1.5 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
+                    className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
                     aria-label="下へ"
                   >
                     ▼
@@ -368,12 +379,18 @@ export default function LineupEditor({ gameId, initialRows, innings }: Props) {
   );
 }
 
-/** 守備に入っている人(BENCH以外)に上から打順を振り直す */
-function reassignBattingOrder(rows: LineupRow[]): LineupRow[] {
+/** 打順を上から振り直す。全員打ちなら BENCH でも打順を維持、9人打ちなら BENCH は打順なし */
+function reassignBattingOrder(
+  rows: LineupRow[],
+  mode: "all" | "nine"
+): LineupRow[] {
   let bo = 1;
-  return rows.map((r) =>
-    r.position === "BENCH"
+  return rows.map((r) => {
+    if (mode === "all") {
+      return { ...r, batting_order: bo++ };
+    }
+    return r.position === "BENCH"
       ? { ...r, batting_order: null }
-      : { ...r, batting_order: bo++ }
-  );
+      : { ...r, batting_order: bo++ };
+  });
 }

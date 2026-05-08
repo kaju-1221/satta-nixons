@@ -157,7 +157,12 @@ export default async function LineupPage({
             : "オーダー未作成です。「⚙ このモードで自動生成」を押してください。"}
         </div>
       ) : (
-        <LineupEditor gameId={g.id} initialRows={initialRows} innings={7} />
+        <LineupEditor
+          gameId={g.id}
+          initialRows={initialRows}
+          innings={7}
+          battingMode={battingMode}
+        />
       )}
 
       <details className="text-sm text-zinc-600">
