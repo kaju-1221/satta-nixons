@@ -3,7 +3,7 @@ import { importFromOfficial } from "@/lib/actions/players";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // 5分まで(Vercel Pro推奨。Hobbyでは60秒制限あり)
+export const maxDuration = 60; // Vercel Hobby プランの上限(60秒)
 
 /**
  * Vercel Cron から日次で呼ばれる: 公式サイトから選手プロフィール・成績・順位を一括同期。
