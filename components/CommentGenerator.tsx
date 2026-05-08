@@ -24,7 +24,7 @@ const Q = [
   { key: "nextGame", label: "次戦に向けての意気込みをお聞かせください!" },
 ] as const;
 
-const MIN_CHARS = 5; // 入力は短くてOK
+const MIN_CHARS = 12; // 各回答の最小文字数
 const TARGET_OUTPUT_CHARS = 75; // 生成される各セクションの最低文字数
 
 function charLength(s: string): number {

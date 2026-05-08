@@ -24,6 +24,8 @@ type LineupDbRow = {
   end_inning: number | null;
   second_position: string | null;
   second_start_inning: number | null;
+  third_position: string | null;
+  third_start_inning: number | null;
   pitcher_order: number | null;
 };
 
@@ -72,6 +74,8 @@ export default async function LineupPage({
     end_inning: r.end_inning,
     second_position: (r.second_position as Position | null) ?? null,
     second_start_inning: r.second_start_inning,
+    third_position: (r.third_position as Position | null) ?? null,
+    third_start_inning: r.third_start_inning,
     pitcher_order: r.pitcher_order,
   }));
 

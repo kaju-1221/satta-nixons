@@ -15,6 +15,8 @@ type LineupRow = {
   end_inning: number | null;
   second_position: string | null;
   second_start_inning: number | null;
+  third_position: string | null;
+  third_start_inning: number | null;
   pitcher_order: number | null;
 };
 
@@ -120,6 +122,17 @@ export default async function LineupSharePage({
                           </span>
                           <span className="ml-0.5 text-zinc-500">
                             ({r.second_start_inning ?? "—"}回〜)
+                          </span>
+                        </span>
+                      )}
+                      {r.third_position && (
+                        <span className="ml-1 text-xs text-zinc-600">
+                          →
+                          <span className="ml-1 inline-block min-w-[28px] px-1 py-0.5 rounded bg-orange-600 text-white font-extrabold">
+                            {r.third_position}
+                          </span>
+                          <span className="ml-0.5 text-zinc-500">
+                            ({r.third_start_inning ?? "—"}回〜)
                           </span>
                         </span>
                       )}

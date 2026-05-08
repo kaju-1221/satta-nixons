@@ -31,8 +31,10 @@ export type LineupRow = {
   innings_played: number; // 投手の場合のイニング数
   start_inning: number | null; // 出場開始イニング(null は出ていない)
   end_inning: number | null; // 退場イニング(null は試合終了まで)
-  second_position: Position | null; // 交代後の守備位置(同じ選手の途中ポジション変更)
-  second_start_inning: number | null; // 交代後ポジションに切り替わるイニング
+  second_position: Position | null; // 1回目の交代後守備位置
+  second_start_inning: number | null; // 1回目の交代イニング
+  third_position: Position | null; // 2回目の交代後守備位置
+  third_start_inning: number | null; // 2回目の交代イニング
   pitcher_order: number | null; // 投手登板順 (null は投手以外 or 自動)
 };
 
@@ -245,6 +247,8 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
       end_inning: null,
       second_position: null,
       second_start_inning: null,
+      third_position: null,
+      third_start_inning: null,
       pitcher_order: rotationIdx >= 0 ? rotationIdx + 1 : null,
     };
     if (pos === "BENCH") benched.push({ ...baseRow, batting_order: null });

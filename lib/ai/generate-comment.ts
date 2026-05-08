@@ -42,29 +42,31 @@ export async function generateGameComment(input: CommentInput): Promise<string> 
           : "引き分け"
       : "結果不明";
 
+  const opponentLabel = input.opponent ?? "対戦相手";
   const prompt = [
-    "以下の草野球試合の結果と、5つの質問への回答を元に、リーグ公式サイトに掲載する試合コメント文を作成してください。",
+    "以下の草野球試合の結果と、5つの質問への短い回答を元に、リーグ公式サイトに掲載する試合コメント文を作成してください。",
     "",
     `日付: ${input.date}`,
     `対戦相手: ${input.opponent ?? "未定"}`,
     `スコア: ${input.ourScore ?? "?"} - ${input.oppScore ?? "?"} (${win})`,
     "",
-    "回答:",
+    "回答(キーワード程度):",
     `Q1. ${QUESTIONS[0]}: ${input.reflection}`,
     `Q2. ${QUESTIONS[1]}: ${input.pitching}`,
     `Q3. ${QUESTIONS[2]}: ${input.batting}`,
     `Q4. ${QUESTIONS[3]}: ${input.keyInning}`,
     `Q5. ${QUESTIONS[4]}: ${input.nextGame}`,
     "",
-    "条件:",
+    "重要な条件:",
+    `- 5つの質問それぞれに対応する **75文字以上** の段落を順に作成する(1段落 = 1テーマ)`,
+    `- Q1(試合の振り返り)の段落は、必ず冒頭に「${opponentLabel}様、本日は対戦いただきありがとうございました。」のような相手チームへの御礼の文言を入れる`,
+    "- Q2〜Q5の各段落は、その質問のキーワードから自然に膨らませて75文字以上にする",
     "- チーム名は『Satta Nixons』または『当チーム』",
-    "- 短い回答キーワードを元に、各テーマを75文字以上の自然な日本語文章に膨らませる",
-    "- 5つの観点を1つの自然な文章として統合する(箇条書きやQ&A形式にしない)",
-    "- 段落構成: ①試合振り返り+相手御礼 / ②投打の調子 / ③ポイント / ④次戦意気込み — 全体で500〜800文字",
-    "- 相手チームへの御礼を必ず含める",
-    "- 草野球らしい爽やかさ、ややフォーマル",
+    "- 草野球らしい爽やかさ、ややフォーマルな日本語",
     "- 過剰な絵文字は使わない(0〜2個程度)",
-    "- 先頭に【】や『』のラベルは付けない、本文のみ",
+    "- 段落と段落の間は空行で区切る",
+    "- 先頭にラベル(【】や『』、Q1: など)は付けない、本文のみ",
+    "- 全体で5段落、合計約400〜700文字",
   ].join("\n");
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${env.geminiApiKey}`;
