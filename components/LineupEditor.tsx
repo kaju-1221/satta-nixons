@@ -230,62 +230,58 @@ export default function LineupEditor({
       {/* 投手登板表 */}
       <div className="pawapro-panel p-4">
         <h3 className="text-base font-extrabold text-[var(--pawapro-navy)] mb-2">
-          🎯 投手起用(▲▼ で登板順を変更可)
+          🎯 投手起用 (⋮⋮ をドラッグ または ▲▼ で順序変更)
         </h3>
         {pitcherRows.length === 0 ? (
           <p className="text-sm text-zinc-500">
             投手IPに数値が入っている選手がいません。上の表で投手のIPを入力してください。
           </p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-zinc-600 border-b border-zinc-200">
-                <th className="py-1 w-10 text-center">順</th>
-                <th className="py-1">投手</th>
-                <th className="py-1 w-20 text-center">登板回数</th>
-                <th className="py-1 w-24 text-center">登板〜退場</th>
-                <th className="py-1 w-16 text-center">並替</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pitcherRows.map((r, i) => (
-                <tr key={r.player_id} className="border-b border-zinc-100">
-                  <td className="py-1 text-center font-extrabold text-[var(--pawapro-navy)]">
-                    {i + 1}
-                  </td>
-                  <td className="py-1 font-bold">{r.player_name}</td>
-                  <td className="py-1 text-center font-display text-lg">
-                    {r.innings_played}
-                  </td>
-                  <td className="py-1 text-center text-sm">
-                    {r.start_inning ?? "—"} 〜 {r.end_inning ?? "末"}
-                  </td>
-                  <td className="py-1 text-center whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => movePitcher(r.player_id)}
-                      className="px-1.5 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100 invisible"
-                      aria-hidden
-                    >
-                      —
-                    </button>
-                  </td>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handlePitcherDragEnd}
+          >
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-zinc-600 border-b border-zinc-200">
+                  <th className="py-1 w-6"></th>
+                  <th className="py-1 w-8 text-center">順</th>
+                  <th className="py-1">投手</th>
+                  <th className="py-1 w-16 text-center">IP</th>
+                  <th className="py-1 w-20 text-center">登板〜退場</th>
+                  <th className="py-1 w-14 text-center">並替</th>
                 </tr>
-              ))}
-              <tr>
-                <td colSpan={2} className="py-1 font-bold text-zinc-700">
-                  合計
-                </td>
-                <td className="py-1 text-center font-display text-xl text-[var(--pawapro-navy)]">
-                  {totalIp}
-                </td>
-                <td className="py-1 text-center text-xs text-zinc-500">
-                  / {innings} イニング
-                </td>
-                <td></td>
-              </tr>
-            </tbody>
-          </table>
+              </thead>
+              <SortableContext
+                items={pitcherRows.map((r) => r.player_id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <tbody>
+                  {pitcherRows.map((r, i) => (
+                    <PitcherSortableRow
+                      key={r.player_id}
+                      r={r}
+                      orderNo={i + 1}
+                      onMove={movePitcherDir}
+                    />
+                  ))}
+                  <tr>
+                    <td colSpan={3} className="py-1 font-bold text-zinc-700">
+                      合計
+                    </td>
+                    <td className="py-1 text-center font-display text-xl text-[var(--pawapro-navy)]">
+                      {totalIp}
+                    </td>
+                    <td className="py-1 text-center text-xs text-zinc-500">
+                      / {innings} イニング
+                    </td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </SortableContext>
+            </table>
+          </DndContext>
         )}
       </div>
 
@@ -307,25 +303,111 @@ export default function LineupEditor({
     </div>
   );
 
-  function movePitcher(playerId: string) {
-    // 順序変更は LineupEditor の rows に対して行う
-    const pitchers = rows
-      .filter((r) => (r.innings_played || 0) > 0)
-      .sort(
-        (a, b) =>
-          (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
-          (b.innings_played || 0) - (a.innings_played || 0)
-      );
-    const idx = pitchers.findIndex((r) => r.player_id === playerId);
-    if (idx < 0) return;
-    pitchers.forEach((p, i) => (p.pitcher_order = i + 1));
+  function applyPitcherOrder(orderedIds: string[]) {
+    const orderMap = new Map<string, number>();
+    orderedIds.forEach((id, i) => orderMap.set(id, i + 1));
     setRows((prev) =>
-      prev.map((r) => {
-        const found = pitchers.find((p) => p.player_id === r.player_id);
-        return found ? { ...r, pitcher_order: found.pitcher_order } : r;
-      })
+      prev.map((r) =>
+        orderMap.has(r.player_id)
+          ? { ...r, pitcher_order: orderMap.get(r.player_id)! }
+          : r
+      )
     );
   }
+
+  function movePitcherDir(playerId: string, dir: -1 | 1) {
+    const pitchers = pitcherRows.map((r) => r.player_id);
+    const idx = pitchers.indexOf(playerId);
+    if (idx < 0) return;
+    const target = idx + dir;
+    if (target < 0 || target >= pitchers.length) return;
+    [pitchers[idx], pitchers[target]] = [pitchers[target], pitchers[idx]];
+    applyPitcherOrder(pitchers);
+  }
+
+  function handlePitcherDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const ids = pitcherRows.map((r) => r.player_id);
+    const oldIdx = ids.indexOf(String(active.id));
+    const newIdx = ids.indexOf(String(over.id));
+    if (oldIdx < 0 || newIdx < 0) return;
+    applyPitcherOrder(arrayMove(ids, oldIdx, newIdx));
+  }
+}
+
+/* ===== Pitcher Sortable Row ====================================== */
+
+function PitcherSortableRow({
+  r,
+  orderNo,
+  onMove,
+}: {
+  r: LineupRow;
+  orderNo: number;
+  onMove: (id: string, dir: -1 | 1) => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: r.player_id });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    background: isDragging ? "var(--pawapro-cream)" : undefined,
+  };
+  return (
+    <tr
+      ref={setNodeRef}
+      style={style}
+      className="border-b border-zinc-100"
+    >
+      <td className="py-1 text-center">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label="ドラッグして順序変更"
+          className="cursor-grab touch-none px-1 text-zinc-400 hover:text-zinc-700 active:cursor-grabbing"
+        >
+          ⋮⋮
+        </button>
+      </td>
+      <td className="py-1 text-center font-extrabold text-[var(--pawapro-navy)]">
+        {orderNo}
+      </td>
+      <td className="py-1 font-bold">{r.player_name}</td>
+      <td className="py-1 text-center font-display text-lg">
+        {r.innings_played}
+      </td>
+      <td className="py-1 text-center text-sm">
+        {r.start_inning ?? "—"} 〜 {r.end_inning ?? "末"}
+      </td>
+      <td className="py-1 text-center whitespace-nowrap">
+        <button
+          type="button"
+          onClick={() => onMove(r.player_id, -1)}
+          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
+          aria-label="上へ"
+        >
+          ▲
+        </button>
+        <button
+          type="button"
+          onClick={() => onMove(r.player_id, 1)}
+          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
+          aria-label="下へ"
+        >
+          ▼
+        </button>
+      </td>
+    </tr>
+  );
 }
 
 /* ===== Sortable Row ============================================== */
