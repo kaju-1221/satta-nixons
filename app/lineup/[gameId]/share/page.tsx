@@ -83,65 +83,69 @@ export default async function LineupSharePage({
 
       {/* スターティング・オーダー */}
       <section>
-        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
+        <h2 className="text-base sm:text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
           ⚾ スターティング・オーダー(
           {g.batting_mode === "nine" ? "9人打ち" : "全員打ち"})
         </h2>
-        <div className="pawapro-panel p-4 overflow-x-auto">
+        <div className="pawapro-panel p-2 sm:p-3">
           {startingRows.length === 0 ? (
-            <p className="text-base text-zinc-500 text-center py-3">
+            <p className="text-sm text-zinc-500 text-center py-3">
               オーダー未作成です。
             </p>
           ) : (
-            <table className="w-full text-base">
+            <table className="w-full text-xs sm:text-sm table-fixed">
               <thead>
-                <tr className="border-b-2 border-zinc-300 text-zinc-600 text-sm">
-                  <th className="py-1 w-12 text-center">打順</th>
-                  <th className="py-1 w-16 text-center">守備</th>
-                  <th className="py-1 text-left">選手</th>
-                  <th className="py-1 w-24 text-center">出場〜退場</th>
+                <tr className="border-b-2 border-zinc-300 text-zinc-600 text-[11px] sm:text-xs">
+                  <th className="py-1 w-7 text-center">#</th>
+                  <th className="py-1 w-[60px] sm:w-[72px]">選手</th>
+                  <th className="py-1 text-left">守備</th>
+                  <th className="py-1 w-12 sm:w-16 text-center">出〜退</th>
                 </tr>
               </thead>
               <tbody>
                 {startingRows.map((r) => (
                   <tr key={r.id} className="border-b border-zinc-100">
-                    <td className="py-1.5 text-center font-display text-2xl text-[var(--pawapro-navy)]">
+                    <td className="py-1 text-center font-display text-base sm:text-xl text-[var(--pawapro-navy)]">
                       {r.batting_order}
                     </td>
-                    <td className="py-1.5 text-center whitespace-nowrap">
+                    <td className="py-1 font-bold truncate text-xs sm:text-sm">
+                      {playerMap.get(r.player_id) ?? "?"}
+                    </td>
+                    <td className="py-1 text-left whitespace-nowrap">
                       <span
-                        className={`inline-block min-w-[36px] px-2 py-0.5 rounded font-extrabold text-sm ${r.position === "BENCH" ? "bg-zinc-300 text-zinc-700" : "bg-[var(--pawapro-navy)] text-white"}`}
+                        className={`inline-block min-w-[28px] px-1.5 py-0.5 rounded text-center font-extrabold text-[11px] sm:text-xs ${r.position === "BENCH" ? "bg-zinc-300 text-zinc-700" : "bg-[var(--pawapro-navy)] text-white"}`}
                       >
                         {r.position === "BENCH" ? "—" : r.position}
                       </span>
                       {r.second_position && (
-                        <span className="ml-1 text-xs text-zinc-600">
-                          →
-                          <span className="ml-1 inline-block min-w-[28px] px-1 py-0.5 rounded bg-amber-500 text-white font-extrabold">
+                        <>
+                          <span className="mx-0.5 text-zinc-400 text-[10px]">
+                            →
+                          </span>
+                          <span className="inline-block min-w-[24px] px-1 py-0.5 rounded text-center bg-amber-500 text-white font-extrabold text-[11px]">
                             {r.second_position}
                           </span>
-                          <span className="ml-0.5 text-zinc-500">
-                            ({r.second_start_inning ?? "—"}回〜)
+                          <span className="text-[10px] text-zinc-500 ml-0.5">
+                            {r.second_start_inning ?? "—"}回〜
                           </span>
-                        </span>
+                        </>
                       )}
                       {r.third_position && (
-                        <span className="ml-1 text-xs text-zinc-600">
-                          →
-                          <span className="ml-1 inline-block min-w-[28px] px-1 py-0.5 rounded bg-orange-600 text-white font-extrabold">
+                        <>
+                          <span className="mx-0.5 text-zinc-400 text-[10px]">
+                            →
+                          </span>
+                          <span className="inline-block min-w-[24px] px-1 py-0.5 rounded text-center bg-orange-600 text-white font-extrabold text-[11px]">
                             {r.third_position}
                           </span>
-                          <span className="ml-0.5 text-zinc-500">
-                            ({r.third_start_inning ?? "—"}回〜)
+                          <span className="text-[10px] text-zinc-500 ml-0.5">
+                            {r.third_start_inning ?? "—"}回〜
                           </span>
-                        </span>
+                        </>
                       )}
                     </td>
-                    <td className="py-1.5 font-bold">
-                      {playerMap.get(r.player_id) ?? "?"}
-                    </td>
-                    <td className="py-1.5 text-center text-sm">
-                      {r.start_inning ?? "1"} 〜 {r.end_inning ?? "末"}
+                    <td className="py-1 text-center text-[11px] sm:text-xs tabular-nums">
+                      {r.start_inning ?? "1"}〜{r.end_inning ?? "末"}
                     </td>
                   </tr>
                 ))}
@@ -154,29 +158,29 @@ export default async function LineupSharePage({
       {/* 投手起用 */}
       {pitcherRows.length > 0 && (
         <section>
-          <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
+          <h2 className="text-base sm:text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
             🎯 投手起用
           </h2>
-          <div className="pawapro-panel p-4">
-            <table className="w-full text-base">
+          <div className="pawapro-panel p-2 sm:p-3">
+            <table className="w-full text-xs sm:text-sm table-fixed">
               <thead>
-                <tr className="border-b-2 border-zinc-300 text-zinc-600 text-sm">
+                <tr className="border-b-2 border-zinc-300 text-zinc-600 text-[11px] sm:text-xs">
                   <th className="py-1 text-left">投手</th>
-                  <th className="py-1 w-20 text-center">登板回数</th>
-                  <th className="py-1 w-24 text-center">登板〜退場</th>
+                  <th className="py-1 w-14 sm:w-16 text-center">IP</th>
+                  <th className="py-1 w-16 sm:w-20 text-center">登板〜退場</th>
                 </tr>
               </thead>
               <tbody>
                 {pitcherRows.map((r) => (
                   <tr key={r.id} className="border-b border-zinc-100">
-                    <td className="py-1.5 font-bold">
+                    <td className="py-1 font-bold truncate text-xs sm:text-sm">
                       {playerMap.get(r.player_id) ?? "?"}
                     </td>
-                    <td className="py-1.5 text-center font-display text-xl">
+                    <td className="py-1 text-center font-display text-sm sm:text-lg">
                       {r.innings_played}
                     </td>
-                    <td className="py-1.5 text-center text-sm">
-                      {r.start_inning ?? "—"} 〜 {r.end_inning ?? "末"}
+                    <td className="py-1 text-center text-[11px] sm:text-xs tabular-nums">
+                      {r.start_inning ?? "—"}〜{r.end_inning ?? "末"}
                     </td>
                   </tr>
                 ))}
