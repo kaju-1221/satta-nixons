@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+/* ===== パワプロ風テーマ ===== */
+@theme inline {
+  --color-pawapro-navy: #0a1f44;
+  --color-pawapro-navy2: #16315a;
+  --color-pawapro-gold: #ffd700;
+  --color-pawapro-gold2: #c9a449;
+  --color-pawapro-red: #d91e18;
+  --color-pawapro-sky1: #b8e3ff;
+  --color-pawapro-sky2: #e9f6ff;
+  --color-pawapro-cream: #fff8e7;
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-dot-gothic);
+}
+
+:root {
+  --pawapro-navy: #0a1f44;
+  --pawapro-navy2: #16315a;
+  --pawapro-gold: #ffd700;
+  --pawapro-gold2: #c9a449;
+  --pawapro-red: #d91e18;
+  --pawapro-sky1: #b8e3ff;
+  --pawapro-sky2: #e9f6ff;
+  --pawapro-cream: #fff8e7;
+}
+
+html,
+body {
+  color: #1a1a1a;
+}
+
+body {
+  font-family:
+    var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo",
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  /* 明るい青空のグラデーション(パワプロのスタジアム背景イメージ) */
+  background:
+    radial-gradient(ellipse at top, var(--pawapro-sky2) 0%, transparent 60%),
+    linear-gradient(180deg, var(--pawapro-sky1) 0%, var(--pawapro-cream) 60%);
+  background-attachment: fixed;
+}
+
+/* ドット風フォント(数値・ラベル限定で使用) */
+.font-display {
+  font-family: var(--font-dot-gothic), "DotGothic16", "VT323", ui-monospace,
+    Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+/* パワプロ風カード — 白背景 + ゴールド二重縁取り + ネイビー外枠 */
+.pawapro-panel {
+  background: #fff;
+  border: 2px solid var(--pawapro-gold2);
+  box-shadow:
+    0 0 0 3px var(--pawapro-navy),
+    0 8px 24px rgba(10, 31, 68, 0.12);
+  border-radius: 18px;
+}
+
+/* 暗いパネル — ヒーロー用 */
+.pawapro-panel-dark {
+  background:
+    linear-gradient(180deg, #1a3a6b 0%, #0a1f44 100%);
+  color: #fff;
+  border: 3px solid var(--pawapro-gold);
+  box-shadow:
+    0 0 0 3px var(--pawapro-navy2),
+    0 12px 30px rgba(10, 31, 68, 0.35);
+  border-radius: 20px;
+}
+
+/* スコアボード風のラベル */
+.scoreboard {
+  background: #000;
+  color: var(--pawapro-gold);
+  font-family: var(--font-dot-gothic), "DotGothic16", monospace;
+  border: 2px solid var(--pawapro-gold);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 1.05rem;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+}
+
+/* チーム名: ゴールド文字 × ネイビー縁取り × 影で立体感 */
+.team-logo-text {
+  color: var(--pawapro-gold);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  -webkit-text-stroke: 3px var(--pawapro-navy);
+  paint-order: stroke fill;
+  text-shadow:
+    0 3px 0 var(--pawapro-navy),
+    0 6px 12px rgba(0, 0, 0, 0.45);
+}
+
+/* ヘッダー用の小さめチーム名: 白文字 × ネイビー縁取り */
+.team-logo-text-sm {
+  color: #ffffff;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  -webkit-text-stroke: 1.5px var(--pawapro-navy);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+/* 大きい数字(日付など): ネイビー文字 × ゴールド縁取り */
+.bignum {
+  color: var(--pawapro-navy);
+  font-weight: 900;
+  -webkit-text-stroke: 1.5px var(--pawapro-gold);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.1);
+}
+
+/* 選手能力値の評価バッジ (S/A/B/C/D) */
+.rating-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-weight: 900;
+  font-size: 1.25rem;
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.5),
+    0 2px 4px rgba(0, 0, 0, 0.2);
+  color: #fff;
+  font-family: var(--font-sans);
+}
+
+.rating-S {
+  background: linear-gradient(180deg, #ffeb6b, #f1c40f);
+  color: var(--pawapro-navy);
+}
+.rating-A {
+  background: linear-gradient(180deg, #ff6b6b, #d91e18);
+}
+.rating-B {
+  background: linear-gradient(180deg, #ffa86b, #f57c00);
+}
+.rating-C {
+  background: linear-gradient(180deg, #7ec96b, #2e7d32);
+}
+.rating-D {
+  background: linear-gradient(180deg, #6bb6ff, #1976d2);
+}
+
+/* スタジアムの芝生をイメージしたフッター用ストライプ背景 */
+.grass-stripe {
+  background: repeating-linear-gradient(
+    90deg,
+    #2e7d32 0px,
+    #2e7d32 30px,
+    #388e3c 30px,
+    #388e3c 60px
+  );
+}

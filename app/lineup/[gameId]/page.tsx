@@ -1,0 +1,193 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  autoGenerateLineup,
+  clearLineup,
+} from "@/lib/actions/lineups";
+import LineupEditor from "@/components/LineupEditor";
+import ShareLinkButton from "@/components/ShareLinkButton";
+import { publicEnv } from "@/lib/env";
+import type { Game, Player } from "@/lib/types";
+import type { LineupRow, Position } from "@/lib/lineup-generator";
+
+export const dynamic = "force-dynamic";
+
+type LineupDbRow = {
+  id: string;
+  game_id: string;
+  player_id: string;
+  batting_order: number | null;
+  position: string | null;
+  innings_played: number | null;
+  start_inning: number | null;
+  end_inning: number | null;
+  second_position: string | null;
+  second_start_inning: number | null;
+  pitcher_order: number | null;
+};
+
+export default async function LineupPage({
+  params,
+}: {
+  params: Promise<{ gameId: string }>;
+}) {
+  const { gameId } = await params;
+  const supabase = getSupabaseServerClient();
+
+  const [{ data: game }, { data: players }, { data: lineup }, { data: attendances }] =
+    await Promise.all([
+      supabase.from("games").select("*").eq("id", gameId).maybeSingle(),
+      supabase.from("players").select("id, name").order("name"),
+      supabase
+        .from("lineups")
+        .select("*")
+        .eq("game_id", gameId)
+        .order("batting_order", { ascending: true, nullsFirst: false }),
+      supabase
+        .from("attendances")
+        .select("player_id, status")
+        .eq("game_id", gameId)
+        .eq("status", "attending"),
+    ]);
+
+  if (!game) notFound();
+  const g = game as Game;
+  const playerMap = new Map(
+    (players as { id: string; name: string }[] | null)?.map((p) => [p.id, p.name]) ?? []
+  );
+  const lineupRows = (lineup as LineupDbRow[] | null) ?? [];
+  const attendingCount =
+    (attendances as { player_id: string }[] | null)?.length ?? 0;
+  const battingMode: "all" | "nine" =
+    g.batting_mode === "nine" ? "nine" : "all";
+
+  const initialRows: LineupRow[] = lineupRows.map((r) => ({
+    player_id: r.player_id,
+    player_name: playerMap.get(r.player_id) ?? "?",
+    batting_order: r.batting_order,
+    position: (r.position as Position | null) ?? "BENCH",
+    innings_played: r.innings_played ?? 0,
+    start_inning: r.start_inning,
+    end_inning: r.end_inning,
+    second_position: (r.second_position as Position | null) ?? null,
+    second_start_inning: r.second_start_inning,
+    pitcher_order: r.pitcher_order,
+  }));
+
+  const shareUrl = `${publicEnv.siteUrl}/lineup/${g.id}/share`;
+
+  return (
+    <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+      <Link
+        href={`/schedule/${g.id}`}
+        className="text-sm text-[var(--pawapro-navy)] underline font-bold"
+      >
+        ← 試合詳細に戻る
+      </Link>
+
+      <header>
+        <h1 className="bignum text-3xl mb-1">オーダー作成</h1>
+        <p className="text-base text-zinc-700">
+          {formatDate(g.game_date)} vs {g.opponent_name ?? "未定"} ｜ 出席登録{" "}
+          <span className="font-extrabold text-[var(--pawapro-navy)]">
+            {attendingCount}
+          </span>{" "}
+          名
+        </p>
+      </header>
+
+      {/* 操作: モード + 自動生成 + 共有 */}
+      <div className="pawapro-panel p-4 space-y-3">
+        <form action={autoGenerateLineup} className="flex items-end gap-3 flex-wrap">
+          <input type="hidden" name="game_id" value={g.id} />
+          <label className="block">
+            <span className="text-sm font-bold text-zinc-700">打順モード</span>
+            <select
+              name="batting_mode"
+              defaultValue={battingMode}
+              className="mt-1 block rounded border-2 border-zinc-300 px-3 py-1.5 text-base font-bold"
+            >
+              <option value="all">全員打ち</option>
+              <option value="nine">9人打ち</option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-5 py-2 rounded-lg shadow hover:brightness-95"
+          >
+            ⚙ このモードで自動生成
+          </button>
+          {initialRows.length > 0 && (
+            <ShareLinkButton url={shareUrl} />
+          )}
+        </form>
+        {initialRows.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link
+              href={`/lineup/${g.id}/share`}
+              target="_blank"
+              className="text-sm underline text-[var(--pawapro-navy)] font-bold"
+            >
+              👀 共有ページをプレビュー
+            </Link>
+            <form action={clearLineup}>
+              <input type="hidden" name="game_id" value={g.id} />
+              <button
+                type="submit"
+                className="text-sm px-3 py-1.5 rounded border-2 border-red-300 text-red-700 hover:bg-red-50 font-bold"
+              >
+                🗑 オーダーをクリア
+              </button>
+            </form>
+            <span className="text-xs text-zinc-500 ml-auto">
+              現在のモード:{" "}
+              <span className="font-bold">
+                {battingMode === "nine" ? "9人打ち" : "全員打ち"}
+              </span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {initialRows.length === 0 ? (
+        <div className="pawapro-panel p-6 text-center text-base text-zinc-700">
+          {attendingCount === 0
+            ? "まだ出席者がいません。試合詳細ページで出欠を登録してください。"
+            : "オーダー未作成です。「⚙ このモードで自動生成」を押してください。"}
+        </div>
+      ) : (
+        <LineupEditor gameId={g.id} initialRows={initialRows} innings={7} />
+      )}
+
+      <details className="text-sm text-zinc-600">
+        <summary className="cursor-pointer font-bold">自動生成のロジック</summary>
+        <ul className="list-disc pl-5 mt-2 space-y-1 leading-relaxed">
+          <li>
+            出席者(⭕出席のみ)から優先度を計算:{" "}
+            <b>過去の出席率 × 0.7 + 打率 × 0.3</b>
+          </li>
+          <li>守備配置: 投手 → 捕手 → 内野 → 外野 → 残りはDH/控え</li>
+          <li>
+            投手制限フラグ ON の選手は <b>1試合最大3イニング</b>{" "}
+            まで。残りは別投手で継投
+          </li>
+          <li>
+            <b>全員打ち</b>: 守備に入った人 + 控え 全員に打順を振る
+            <br />
+            <b>9人打ち</b>: 守備に入った先頭9人だけ打順、それ以降は打順なし
+          </li>
+          <li>
+            「出場〜退場」イニングは初期値 1〜末。途中交代がある場合は手動で調整
+          </li>
+        </ul>
+      </details>
+    </main>
+  );
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getMonth() + 1}/${d.getDate()} (${"日月火水木金土"[d.getDay()]})`;
+}
