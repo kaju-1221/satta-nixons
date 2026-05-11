@@ -248,7 +248,6 @@ export default function LineupEditor({
                   <th className="py-1 w-8 text-center">順</th>
                   <th className="py-1">投手</th>
                   <th className="py-1 w-16 text-center">投球回</th>
-                  <th className="py-1 w-20 text-center">登板〜退場</th>
                   <th className="py-1 w-14 text-center">並替</th>
                 </tr>
               </thead>
@@ -270,10 +269,7 @@ export default function LineupEditor({
                       合計
                     </td>
                     <td className="py-1 text-center font-display text-xl text-[var(--pawapro-navy)]">
-                      {totalIp}
-                    </td>
-                    <td className="py-1 text-center text-xs text-zinc-500">
-                      / {innings} イニング
+                      {totalIp} <span className="text-xs text-zinc-500">/ {innings}</span>
                     </td>
                     <td></td>
                   </tr>
@@ -383,9 +379,6 @@ function PitcherSortableRow({
       <td className="py-1 font-bold">{r.player_name}</td>
       <td className="py-1 text-center font-display text-lg">
         {r.innings_played}
-      </td>
-      <td className="py-1 text-center text-sm">
-        {r.start_inning ?? "—"} 〜 {r.end_inning ?? "末"}
       </td>
       <td className="py-1 text-center whitespace-nowrap">
         <button

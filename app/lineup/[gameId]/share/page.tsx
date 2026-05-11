@@ -163,7 +163,6 @@ export default async function LineupSharePage({
                 <tr className="border-b-2 border-zinc-300 text-zinc-600 text-[11px] sm:text-xs">
                   <th className="py-1 text-left">投手</th>
                   <th className="py-1 w-14 sm:w-16 text-center">投球回</th>
-                  <th className="py-1 w-16 sm:w-20 text-center">登板〜退場</th>
                 </tr>
               </thead>
               <tbody>
@@ -174,9 +173,6 @@ export default async function LineupSharePage({
                     </td>
                     <td className="py-1 text-center font-display text-sm sm:text-lg">
                       {r.innings_played}
-                    </td>
-                    <td className="py-1 text-center text-[11px] sm:text-xs tabular-nums">
-                      {r.start_inning ?? "—"}〜{r.end_inning ?? "末"}
                     </td>
                   </tr>
                 ))}
