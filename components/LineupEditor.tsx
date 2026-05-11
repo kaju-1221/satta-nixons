@@ -196,12 +196,11 @@ export default function LineupEditor({
               <tr className="text-left text-sm text-zinc-600 border-b-2 border-zinc-200">
                 <th className="py-2 w-6"></th>
                 <th className="py-2 w-8 text-center">#</th>
-                <th className="py-2 w-[60px] sm:w-auto">選手</th>
-                <th className="py-2 w-12 sm:w-20 text-center">守備</th>
-                <th className="py-2 w-14 sm:w-24 text-center">交代後</th>
-                <th className="py-2 w-14 sm:w-24 text-center">出〜退</th>
-                <th className="py-2 w-9 sm:w-14 text-center">IP</th>
-                <th className="py-2 w-12 sm:w-20 text-center">並替</th>
+                <th className="py-2 w-[72px] sm:w-auto">選手</th>
+                <th className="py-2 w-14 sm:w-20 text-center">守備</th>
+                <th className="py-2 w-16 sm:w-24 text-center">交代後</th>
+                <th className="py-2 w-12 sm:w-16 text-center">投球回</th>
+                <th className="py-2 w-14 sm:w-20 text-center">並替</th>
               </tr>
             </thead>
             <SortableContext
@@ -248,7 +247,7 @@ export default function LineupEditor({
                   <th className="py-1 w-6"></th>
                   <th className="py-1 w-8 text-center">順</th>
                   <th className="py-1">投手</th>
-                  <th className="py-1 w-16 text-center">IP</th>
+                  <th className="py-1 w-16 text-center">投球回</th>
                   <th className="py-1 w-20 text-center">登板〜退場</th>
                   <th className="py-1 w-14 text-center">並替</th>
                 </tr>
@@ -577,35 +576,6 @@ function SortableRow({
         )}
       </td>
       <td className="py-2 text-center">
-        <div className="flex items-center justify-center gap-0.5">
-          <input
-            type="number"
-            min={1}
-            max={innings}
-            value={r.start_inning ?? ""}
-            onChange={(e) =>
-              onChangeNumber(r.player_id, "start_inning", e.target.value)
-            }
-            className="w-6 sm:w-9 rounded border-2 border-zinc-300 px-0 py-0.5 text-center font-bold tabular-nums text-xs"
-            placeholder="1"
-            disabled={r.position === "BENCH"}
-          />
-          <span className="text-xs">〜</span>
-          <input
-            type="number"
-            min={1}
-            max={innings}
-            value={r.end_inning ?? ""}
-            onChange={(e) =>
-              onChangeNumber(r.player_id, "end_inning", e.target.value)
-            }
-            className="w-6 sm:w-9 rounded border-2 border-zinc-300 px-0 py-0.5 text-center font-bold tabular-nums text-xs"
-            placeholder="末"
-            disabled={r.position === "BENCH"}
-          />
-        </div>
-      </td>
-      <td className="py-2 text-center">
         <input
           type="number"
           min={0}
@@ -615,7 +585,7 @@ function SortableRow({
           onChange={(e) =>
             onChangeNumber(r.player_id, "innings_played", e.target.value)
           }
-          className="w-8 sm:w-12 rounded border-2 border-zinc-300 px-0.5 py-1 text-center text-sm font-bold tabular-nums"
+          className="w-10 sm:w-12 rounded border-2 border-zinc-300 px-0.5 py-1 text-center text-sm font-bold tabular-nums"
         />
       </td>
       <td className="py-2 text-center whitespace-nowrap">

@@ -97,9 +97,8 @@ export default async function LineupSharePage({
               <thead>
                 <tr className="border-b-2 border-zinc-300 text-zinc-600 text-[11px] sm:text-xs">
                   <th className="py-1 w-7 text-center">#</th>
-                  <th className="py-1 w-[60px] sm:w-[72px]">選手</th>
+                  <th className="py-1 w-[64px] sm:w-[80px]">選手</th>
                   <th className="py-1 text-left">守備</th>
-                  <th className="py-1 w-12 sm:w-16 text-center">出〜退</th>
                 </tr>
               </thead>
               <tbody>
@@ -144,9 +143,6 @@ export default async function LineupSharePage({
                         </>
                       )}
                     </td>
-                    <td className="py-1 text-center text-[11px] sm:text-xs tabular-nums">
-                      {r.start_inning ?? "1"}〜{r.end_inning ?? "末"}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -166,7 +162,7 @@ export default async function LineupSharePage({
               <thead>
                 <tr className="border-b-2 border-zinc-300 text-zinc-600 text-[11px] sm:text-xs">
                   <th className="py-1 text-left">投手</th>
-                  <th className="py-1 w-14 sm:w-16 text-center">IP</th>
+                  <th className="py-1 w-14 sm:w-16 text-center">投球回</th>
                   <th className="py-1 w-16 sm:w-20 text-center">登板〜退場</th>
                 </tr>
               </thead>
