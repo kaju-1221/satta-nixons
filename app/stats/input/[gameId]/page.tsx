@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import BulkStatsForm from "@/components/BulkStatsForm";
 import PlayerStatsSection from "@/components/PlayerStatsSection";
 import StatsTable from "@/components/StatsTable";
 import InningsScoreEditor from "@/components/InningsScoreEditor";
@@ -78,34 +77,19 @@ export default async function StatsInputPage({
         </p>
       </header>
 
-      {/* 1. 一括入力(全員分の成績を一画面で編集 + 一括保存) */}
+      {/* 1. 個別選手成績入力 */}
       <section>
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-3">
-          ① 全員分の成績を一括入力
+          ① 選手の成績を入力
         </h2>
-        <BulkStatsForm
+        <PlayerStatsSection
           gameId={g.id}
-          players={playerList}
+          players={playerLite}
           stats={statsList}
-          attendingIds={attendingIds}
         />
       </section>
 
-      {/* 2. 個別入力(従来の1人ずつフォーム — オプション) */}
-      <details className="text-sm text-zinc-600">
-        <summary className="cursor-pointer font-bold">
-          📝 個別入力モードを開く(1人ずつ詳細に入力したい時)
-        </summary>
-        <div className="mt-3">
-          <PlayerStatsSection
-            gameId={g.id}
-            players={playerLite}
-            stats={statsList}
-          />
-        </div>
-      </details>
-
-      {/* 3. 入力済み成績の確認テーブル(担当者がスカイツリーグに転記する際に見る) */}
+      {/* 2. 入力済み成績の確認テーブル(担当者がスカイツリーグに転記する際に見る) */}
       <section>
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-3">
           ② 入力済み成績(担当者の確認用)
@@ -116,7 +100,7 @@ export default async function StatsInputPage({
         <StatsTable rows={statRowsForTable} />
       </section>
 
-      {/* 4. イニング別スコア */}
+      {/* 3. イニング別スコア */}
       <section>
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-3">
           ③ イニング別スコア
@@ -124,7 +108,7 @@ export default async function StatsInputPage({
         <InningsScoreEditor gameId={g.id} initial={inningsList} />
       </section>
 
-      {/* 5. 試合コメント生成 */}
+      {/* 4. 試合コメント生成 */}
       <section>
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-3">
           ④ 試合コメントを生成
