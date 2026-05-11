@@ -275,7 +275,15 @@ function buildStatsJson(
   };
 }
 
-export async function importFromOfficial() {
+/**
+ * 公式から同期する。Form Action 経由(FormData) でも文字列 mode 指定でも呼べる。
+ * - mode='full' (デフォルト): 個別ページも全部取得 (5分)
+ * - mode='light': scoreof+standings のみ (Hobby plan の60秒以内)
+ */
+export async function importFromOfficial(
+  arg?: "full" | "light" | FormData
+): Promise<void> {
+  const mode: "full" | "light" = arg === "light" ? "light" : "full";
   const rosterHtml = await fetch(`${TS_BASE}/team/satta/playerdeta.php`, {
     headers: { "User-Agent": TS_UA },
   }).then((r) => r.text());
@@ -322,24 +330,34 @@ export async function importFromOfficial() {
     });
   }
 
-  // 各個別ページを 逐次 で取得 (ts-league.com は並列リクエストに空レスポンスを返すため)
-  // 28人 × 約10秒 ≈ 5分 かかる
-  for (const p of players) {
-    const data = await fetchProfilePage(p.profile_url);
-    const existing = existingMap.get(p.name);
-    p.profile_text =
-      data.profile_text ??
-      ((existing?.stats_json.profile_text as string | null) ?? null);
-    p.positions =
-      data.positions.length > 0
-        ? data.positions
-        : (existing?.positions ?? []);
-    p.batting = data.batting;
-    if (data.is_pitcher_limited !== null) {
-      p.is_pitcher_limited = data.is_pitcher_limited;
+  // light モードでは個別ページ取得をスキップ(既存値を保つ)
+  if (mode === "light") {
+    for (const p of players) {
+      const existing = existingMap.get(p.name);
+      p.profile_text =
+        (existing?.stats_json.profile_text as string | null) ?? null;
+      p.positions = existing?.positions ?? [];
+      // is_pitcher_limited はロスター由来の値を使う (既に取得済み)
     }
-    // 短い遅延でサーバへの負荷を抑える
-    await new Promise((res) => setTimeout(res, 200));
+  } else {
+    // full モード: 各個別ページを 逐次 で取得 (ts-league.com は並列リクエストに空レスポンスを返す)
+    // 28人 × 約10秒 ≈ 5分 かかる
+    for (const p of players) {
+      const data = await fetchProfilePage(p.profile_url);
+      const existing = existingMap.get(p.name);
+      p.profile_text =
+        data.profile_text ??
+        ((existing?.stats_json.profile_text as string | null) ?? null);
+      p.positions =
+        data.positions.length > 0
+          ? data.positions
+          : (existing?.positions ?? []);
+      p.batting = data.batting;
+      if (data.is_pitcher_limited !== null) {
+        p.is_pitcher_limited = data.is_pitcher_limited;
+      }
+      await new Promise((res) => setTimeout(res, 200));
+    }
   }
 
   // scoreof.php からシーズン成績を取得して name で突き合わせ
