@@ -1,6 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { GameStat } from "@/lib/types";
 
 type Row = { player_name: string; stat: GameStat | undefined };
@@ -44,25 +62,60 @@ export default function StatsTable({ rows }: Props) {
 
   return (
     <div className="space-y-5">
-      <BatterTable batters={batters} />
-      <PitcherTable pitchers={pitchers} />
+      <p className="text-xs text-zinc-500">
+        💡 列ヘッダクリックで並び替え、または各行の ⋮⋮ をドラッグで自由に順番変更
+      </p>
+      <BatterTable rows={batters} />
+      <PitcherTable rows={pitchers} />
     </div>
   );
 }
 
-function BatterTable({ batters }: { batters: Row[] }) {
+function useDndSensors() {
+  return useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 200, tolerance: 5 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+}
+
+function BatterTable({ rows }: { rows: Row[] }) {
+  const [order, setOrder] = useState<Row[]>(rows);
   const [sortKey, setSortKey] = useState<BatterKey>("default");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const sensors = useDndSensors();
 
-  const sorted = [...batters].sort((a, b) => {
-    if (sortKey === "default") return 0;
-    if (sortKey === "name")
-      return a.player_name.localeCompare(b.player_name, "ja");
-    const av = (a.stat?.[sortKey as keyof GameStat] as number) ?? 0;
-    const bv = (b.stat?.[sortKey as keyof GameStat] as number) ?? 0;
-    return bv - av;
-  });
-  if (sortDir === "asc" && sortKey !== "default") sorted.reverse();
+  // rows が変わったら同期(他コンポーネントから更新時)
+  useEffect(() => setOrder(rows), [rows]);
+
+  function handleDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    setSortKey("default");
+    setOrder((prev) => {
+      const oldIdx = prev.findIndex((r) => r.player_name === active.id);
+      const newIdx = prev.findIndex((r) => r.player_name === over.id);
+      if (oldIdx < 0 || newIdx < 0) return prev;
+      return arrayMove(prev, oldIdx, newIdx);
+    });
+  }
+
+  const sorted =
+    sortKey === "default"
+      ? order
+      : [...order].sort((a, b) => {
+          if (sortKey === "name")
+            return a.player_name.localeCompare(b.player_name, "ja");
+          const av = (a.stat?.[sortKey as keyof GameStat] as number) ?? 0;
+          const bv = (b.stat?.[sortKey as keyof GameStat] as number) ?? 0;
+          return bv - av;
+        });
+  const finalRows =
+    sortDir === "asc" && sortKey !== "default" ? [...sorted].reverse() : sorted;
 
   const click = (k: BatterKey) => {
     if (sortKey === k) setSortDir(sortDir === "desc" ? "asc" : "desc");
@@ -78,92 +131,153 @@ function BatterTable({ batters }: { batters: Row[] }) {
         打者成績
       </h4>
       <div className="pawapro-panel p-3 overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="border-b-2 border-zinc-300 text-zinc-600">
-              <SortableTh active={sortKey === "name"} dir={sortDir} onClick={() => click("name")}>
-                選手
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "plate_appearances"}
-                dir={sortDir}
-                onClick={() => click("plate_appearances")}
-              >
-                打席
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "ab"}
-                dir={sortDir}
-                onClick={() => click("ab")}
-              >
-                打数
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "hits"}
-                dir={sortDir}
-                onClick={() => click("hits")}
-              >
-                安打
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "rbi"}
-                dir={sortDir}
-                onClick={() => click("rbi")}
-              >
-                打点
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "sb"}
-                dir={sortDir}
-                onClick={() => click("sb")}
-              >
-                盗塁
-              </SortableTh>
-              <Th>打撃内容</Th>
-              <Th>美技</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="text-center py-3 text-zinc-400">
-                  入力なし
-                </td>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
+        >
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="border-b-2 border-zinc-300 text-zinc-600">
+                <Th></Th>
+                <SortableTh
+                  active={sortKey === "name"}
+                  dir={sortDir}
+                  onClick={() => click("name")}
+                >
+                  選手
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "plate_appearances"}
+                  dir={sortDir}
+                  onClick={() => click("plate_appearances")}
+                >
+                  打席
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "ab"}
+                  dir={sortDir}
+                  onClick={() => click("ab")}
+                >
+                  打数
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "hits"}
+                  dir={sortDir}
+                  onClick={() => click("hits")}
+                >
+                  安打
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "rbi"}
+                  dir={sortDir}
+                  onClick={() => click("rbi")}
+                >
+                  打点
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "sb"}
+                  dir={sortDir}
+                  onClick={() => click("sb")}
+                >
+                  盗塁
+                </SortableTh>
+                <Th>打撃内容</Th>
+                <Th>美技</Th>
               </tr>
-            ) : (
-              sorted.map(({ player_name, stat }) => (
-                <tr key={player_name} className="border-b border-zinc-100">
-                  <Td bold>{player_name}</Td>
-                  <Td>{stat?.plate_appearances ?? 0}</Td>
-                  <Td>{stat?.ab ?? 0}</Td>
-                  <Td>{stat?.hits ?? 0}</Td>
-                  <Td>{stat?.rbi ?? 0}</Td>
-                  <Td>{stat?.sb ?? 0}</Td>
-                  <Td left>{stat?.batting_detail ?? "—"}</Td>
-                  <Td left>{stat?.fielding_great ?? "—"}</Td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <SortableContext
+              items={finalRows.map((r) => r.player_name)}
+              strategy={verticalListSortingStrategy}
+            >
+              <tbody>
+                {finalRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="text-center py-3 text-zinc-400">
+                      入力なし
+                    </td>
+                  </tr>
+                ) : (
+                  finalRows.map((row) => (
+                    <BatterSortableRow key={row.player_name} row={row} />
+                  ))
+                )}
+              </tbody>
+            </SortableContext>
+          </table>
+        </DndContext>
       </div>
     </div>
   );
 }
 
-function PitcherTable({ pitchers }: { pitchers: Row[] }) {
+function BatterSortableRow({ row }: { row: Row }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: row.player_name });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    background: isDragging ? "var(--pawapro-cream)" : undefined,
+  };
+  const stat = row.stat;
+  return (
+    <tr ref={setNodeRef} style={style} className="border-b border-zinc-100">
+      <td className="px-1 py-1 text-center w-6">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label="ドラッグして並び替え"
+          className="cursor-grab touch-none px-1 text-zinc-400 hover:text-zinc-700 active:cursor-grabbing"
+        >
+          ⋮⋮
+        </button>
+      </td>
+      <Td bold>{row.player_name}</Td>
+      <Td>{stat?.plate_appearances ?? 0}</Td>
+      <Td>{stat?.ab ?? 0}</Td>
+      <Td>{stat?.hits ?? 0}</Td>
+      <Td>{stat?.rbi ?? 0}</Td>
+      <Td>{stat?.sb ?? 0}</Td>
+      <Td left>{stat?.batting_detail ?? "—"}</Td>
+      <Td left>{stat?.fielding_great ?? "—"}</Td>
+    </tr>
+  );
+}
+
+function PitcherTable({ rows }: { rows: Row[] }) {
+  const [order, setOrder] = useState<Row[]>(rows);
   const [sortKey, setSortKey] = useState<PitcherKey>("default");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const sensors = useDndSensors();
 
-  const sorted = [...pitchers].sort((a, b) => {
-    if (sortKey === "default") return 0;
-    if (sortKey === "name")
-      return a.player_name.localeCompare(b.player_name, "ja");
-    const av = (a.stat?.[sortKey as keyof GameStat] as number) ?? 0;
-    const bv = (b.stat?.[sortKey as keyof GameStat] as number) ?? 0;
-    return bv - av;
-  });
-  if (sortDir === "asc" && sortKey !== "default") sorted.reverse();
+  useEffect(() => setOrder(rows), [rows]);
+
+  function handleDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    setSortKey("default");
+    setOrder((prev) => {
+      const oldIdx = prev.findIndex((r) => r.player_name === active.id);
+      const newIdx = prev.findIndex((r) => r.player_name === over.id);
+      if (oldIdx < 0 || newIdx < 0) return prev;
+      return arrayMove(prev, oldIdx, newIdx);
+    });
+  }
+
+  const sorted =
+    sortKey === "default"
+      ? order
+      : [...order].sort((a, b) => {
+          if (sortKey === "name")
+            return a.player_name.localeCompare(b.player_name, "ja");
+          const av = (a.stat?.[sortKey as keyof GameStat] as number) ?? 0;
+          const bv = (b.stat?.[sortKey as keyof GameStat] as number) ?? 0;
+          return bv - av;
+        });
+  const finalRows =
+    sortDir === "asc" && sortKey !== "default" ? [...sorted].reverse() : sorted;
 
   const click = (k: PitcherKey) => {
     if (sortKey === k) setSortDir(sortDir === "desc" ? "asc" : "desc");
@@ -179,96 +293,138 @@ function PitcherTable({ pitchers }: { pitchers: Row[] }) {
         投手成績
       </h4>
       <div className="pawapro-panel p-3 overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="border-b-2 border-zinc-300 text-zinc-600">
-              <SortableTh active={sortKey === "name"} dir={sortDir} onClick={() => click("name")}>
-                選手
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "ip"}
-                dir={sortDir}
-                onClick={() => click("ip")}
-              >
-                IP
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "er"}
-                dir={sortDir}
-                onClick={() => click("er")}
-              >
-                自責
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "runs_allowed"}
-                dir={sortDir}
-                onClick={() => click("runs_allowed")}
-              >
-                失点
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "pitcher_so"}
-                dir={sortDir}
-                onClick={() => click("pitcher_so")}
-              >
-                奪三振
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "pitcher_bb"}
-                dir={sortDir}
-                onClick={() => click("pitcher_bb")}
-              >
-                与四球
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "hbp_allowed"}
-                dir={sortDir}
-                onClick={() => click("hbp_allowed")}
-              >
-                与死球
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "pitcher_h"}
-                dir={sortDir}
-                onClick={() => click("pitcher_h")}
-              >
-                被安打
-              </SortableTh>
-              <SortableTh
-                active={sortKey === "hr_allowed"}
-                dir={sortDir}
-                onClick={() => click("hr_allowed")}
-              >
-                被本塁打
-              </SortableTh>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="text-center py-3 text-zinc-400">
-                  入力なし
-                </td>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
+        >
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="border-b-2 border-zinc-300 text-zinc-600">
+                <Th></Th>
+                <SortableTh
+                  active={sortKey === "name"}
+                  dir={sortDir}
+                  onClick={() => click("name")}
+                >
+                  選手
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "ip"}
+                  dir={sortDir}
+                  onClick={() => click("ip")}
+                >
+                  IP
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "er"}
+                  dir={sortDir}
+                  onClick={() => click("er")}
+                >
+                  自責
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "runs_allowed"}
+                  dir={sortDir}
+                  onClick={() => click("runs_allowed")}
+                >
+                  失点
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "pitcher_so"}
+                  dir={sortDir}
+                  onClick={() => click("pitcher_so")}
+                >
+                  奪三振
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "pitcher_bb"}
+                  dir={sortDir}
+                  onClick={() => click("pitcher_bb")}
+                >
+                  与四球
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "hbp_allowed"}
+                  dir={sortDir}
+                  onClick={() => click("hbp_allowed")}
+                >
+                  与死球
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "pitcher_h"}
+                  dir={sortDir}
+                  onClick={() => click("pitcher_h")}
+                >
+                  被安打
+                </SortableTh>
+                <SortableTh
+                  active={sortKey === "hr_allowed"}
+                  dir={sortDir}
+                  onClick={() => click("hr_allowed")}
+                >
+                  被本塁打
+                </SortableTh>
               </tr>
-            ) : (
-              sorted.map(({ player_name, stat }) => (
-                <tr key={player_name} className="border-b border-zinc-100">
-                  <Td bold>{player_name}</Td>
-                  <Td>{stat?.ip ?? 0}</Td>
-                  <Td>{stat?.er ?? 0}</Td>
-                  <Td>{stat?.runs_allowed ?? 0}</Td>
-                  <Td>{stat?.pitcher_so ?? 0}</Td>
-                  <Td>{stat?.pitcher_bb ?? 0}</Td>
-                  <Td>{stat?.hbp_allowed ?? 0}</Td>
-                  <Td>{stat?.pitcher_h ?? 0}</Td>
-                  <Td>{stat?.hr_allowed ?? 0}</Td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <SortableContext
+              items={finalRows.map((r) => r.player_name)}
+              strategy={verticalListSortingStrategy}
+            >
+              <tbody>
+                {finalRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="text-center py-3 text-zinc-400">
+                      入力なし
+                    </td>
+                  </tr>
+                ) : (
+                  finalRows.map((row) => (
+                    <PitcherSortableRow key={row.player_name} row={row} />
+                  ))
+                )}
+              </tbody>
+            </SortableContext>
+          </table>
+        </DndContext>
       </div>
     </div>
+  );
+}
+
+function PitcherSortableRow({ row }: { row: Row }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: row.player_name });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    background: isDragging ? "var(--pawapro-cream)" : undefined,
+  };
+  const stat = row.stat;
+  return (
+    <tr ref={setNodeRef} style={style} className="border-b border-zinc-100">
+      <td className="px-1 py-1 text-center w-6">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label="ドラッグして並び替え"
+          className="cursor-grab touch-none px-1 text-zinc-400 hover:text-zinc-700 active:cursor-grabbing"
+        >
+          ⋮⋮
+        </button>
+      </td>
+      <Td bold>{row.player_name}</Td>
+      <Td>{stat?.ip ?? 0}</Td>
+      <Td>{stat?.er ?? 0}</Td>
+      <Td>{stat?.runs_allowed ?? 0}</Td>
+      <Td>{stat?.pitcher_so ?? 0}</Td>
+      <Td>{stat?.pitcher_bb ?? 0}</Td>
+      <Td>{stat?.hbp_allowed ?? 0}</Td>
+      <Td>{stat?.pitcher_h ?? 0}</Td>
+      <Td>{stat?.hr_allowed ?? 0}</Td>
+    </tr>
   );
 }
 
@@ -296,7 +452,7 @@ function SortableTh({
   );
 }
 
-function Th({ children }: { children: React.ReactNode }) {
+function Th({ children }: { children?: React.ReactNode }) {
   return (
     <th className="px-2 py-1 text-center text-xs font-bold whitespace-nowrap">
       {children}
