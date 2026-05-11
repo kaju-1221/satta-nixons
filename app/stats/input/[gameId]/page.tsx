@@ -24,6 +24,7 @@ export default async function StatsInputPage({
     { data: stats },
     { data: innings },
     { data: attendances },
+    { data: lineups },
   ] = await Promise.all([
     supabase.from("games").select("*").eq("id", gameId).maybeSingle(),
     supabase.from("players").select("*").order("name"),
@@ -34,6 +35,11 @@ export default async function StatsInputPage({
       .select("player_id, status")
       .eq("game_id", gameId)
       .eq("status", "attending"),
+    supabase
+      .from("lineups")
+      .select("player_id, batting_order")
+      .eq("game_id", gameId)
+      .order("batting_order", { ascending: true, nullsFirst: false }),
   ]);
 
   if (!game) notFound();
@@ -58,6 +64,17 @@ export default async function StatsInputPage({
     player_name: p.name,
     stat: statsList.find((s) => s.player_id === p.id),
   }));
+
+  // オーダー順(打順 1, 2, 3, ...) で player_name を並べた配列
+  const playerIdToName = new Map(playerList.map((p) => [p.id, p.name]));
+  const lineupOrderNames = (
+    (lineups as { player_id: string; batting_order: number | null }[] | null) ??
+    []
+  )
+    .filter((l) => l.batting_order != null)
+    .sort((a, b) => (a.batting_order ?? 999) - (b.batting_order ?? 999))
+    .map((l) => playerIdToName.get(l.player_id))
+    .filter((n): n is string => !!n);
 
   const inputCount = statsList.length;
 
@@ -97,7 +114,7 @@ export default async function StatsInputPage({
         <p className="text-sm text-zinc-600 mb-2">
           スカイツリーグ管理画面に転記する用。{inputCount} 名分の成績が入力済みです。
         </p>
-        <StatsTable rows={statRowsForTable} />
+        <StatsTable rows={statRowsForTable} lineupOrder={lineupOrderNames} />
       </section>
 
       {/* 3. イニング別スコア */}

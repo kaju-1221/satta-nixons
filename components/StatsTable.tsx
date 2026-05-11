@@ -22,7 +22,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { GameStat } from "@/lib/types";
 
 type Row = { player_name: string; stat: GameStat | undefined };
-type Props = { rows: Row[] };
+type Props = { rows: Row[]; lineupOrder?: string[] };
 
 type BatterKey =
   | "name"
@@ -45,7 +45,7 @@ type PitcherKey =
   | "default";
 
 /** 入力済み成績の確認用テーブル(担当者がスカイツリーグ管理画面に転記する際に見る) */
-export default function StatsTable({ rows }: Props) {
+export default function StatsTable({ rows, lineupOrder = [] }: Props) {
   const hasAny = rows.some((r) => r.stat);
   if (!hasAny) {
     return (
@@ -65,10 +65,27 @@ export default function StatsTable({ rows }: Props) {
       <p className="text-xs text-zinc-500">
         💡 列ヘッダクリックで並び替え、または各行の ⋮⋮ をドラッグで自由に順番変更
       </p>
-      <BatterTable rows={batters} />
-      <PitcherTable rows={pitchers} />
+      <BatterTable rows={batters} lineupOrder={lineupOrder} />
+      <PitcherTable rows={pitchers} lineupOrder={lineupOrder} />
     </div>
   );
+}
+
+/** lineupOrder(打順)の順に rows を並べ替えた配列を返す */
+function sortByLineup(rows: Row[], lineupOrder: string[]): Row[] {
+  if (lineupOrder.length === 0) return rows;
+  const lineupRank = new Map<string, number>();
+  lineupOrder.forEach((name, i) => lineupRank.set(name, i));
+  return [...rows].sort((a, b) => {
+    const av = lineupRank.has(a.player_name)
+      ? lineupRank.get(a.player_name)!
+      : 9999;
+    const bv = lineupRank.has(b.player_name)
+      ? lineupRank.get(b.player_name)!
+      : 9999;
+    if (av === bv) return a.player_name.localeCompare(b.player_name, "ja");
+    return av - bv;
+  });
 }
 
 function useDndSensors() {
@@ -83,7 +100,13 @@ function useDndSensors() {
   );
 }
 
-function BatterTable({ rows }: { rows: Row[] }) {
+function BatterTable({
+  rows,
+  lineupOrder,
+}: {
+  rows: Row[];
+  lineupOrder: string[];
+}) {
   const [order, setOrder] = useState<Row[]>(rows);
   const [sortKey, setSortKey] = useState<BatterKey>("default");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -127,9 +150,23 @@ function BatterTable({ rows }: { rows: Row[] }) {
 
   return (
     <div>
-      <h4 className="text-base font-extrabold text-[var(--pawapro-navy)] mb-2">
-        打者成績
-      </h4>
+      <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+        <h4 className="text-base font-extrabold text-[var(--pawapro-navy)]">
+          打者成績
+        </h4>
+        {lineupOrder.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSortKey("default");
+              setOrder(sortByLineup(rows, lineupOrder));
+            }}
+            className="text-xs px-3 py-1 rounded bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold hover:brightness-95"
+          >
+            ⚾ オーダー順に並べる
+          </button>
+        )}
+      </div>
       <div className="pawapro-panel p-3 overflow-x-auto">
         <DndContext
           sensors={sensors}
@@ -246,7 +283,13 @@ function BatterSortableRow({ row }: { row: Row }) {
   );
 }
 
-function PitcherTable({ rows }: { rows: Row[] }) {
+function PitcherTable({
+  rows,
+  lineupOrder,
+}: {
+  rows: Row[];
+  lineupOrder: string[];
+}) {
   const [order, setOrder] = useState<Row[]>(rows);
   const [sortKey, setSortKey] = useState<PitcherKey>("default");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -289,9 +332,23 @@ function PitcherTable({ rows }: { rows: Row[] }) {
 
   return (
     <div>
-      <h4 className="text-base font-extrabold text-[var(--pawapro-navy)] mb-2">
-        投手成績
-      </h4>
+      <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+        <h4 className="text-base font-extrabold text-[var(--pawapro-navy)]">
+          投手成績
+        </h4>
+        {lineupOrder.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSortKey("default");
+              setOrder(sortByLineup(rows, lineupOrder));
+            }}
+            className="text-xs px-3 py-1 rounded bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold hover:brightness-95"
+          >
+            ⚾ オーダー順に並べる
+          </button>
+        )}
+      </div>
       <div className="pawapro-panel p-3 overflow-x-auto">
         <DndContext
           sensors={sensors}
