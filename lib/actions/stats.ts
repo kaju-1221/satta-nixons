@@ -56,6 +56,98 @@ export async function savePlayerStats(formData: FormData) {
   revalidatePath(`/schedule/${game_id}`);
 }
 
+/**
+ * 全選手の成績を一括 upsert する。
+ * 値が入っていない(全てゼロ/空)選手はスキップする。
+ */
+export async function saveBulkPlayerStats(formData: FormData) {
+  const game_id = String(formData.get("game_id") ?? "");
+  const payload = String(formData.get("payload") ?? "");
+  if (!game_id || !payload) return;
+
+  type Row = {
+    player_id: string;
+    plate_appearances: number;
+    ab: number;
+    hits: number;
+    rbi: number;
+    sb: number;
+    batting_detail: string | null;
+    fielding_great: string | null;
+    ip: number;
+    er: number;
+    runs_allowed: number;
+    pitcher_so: number;
+    pitcher_bb: number;
+    hbp_allowed: number;
+    pitcher_h: number;
+    hr_allowed: number;
+  };
+
+  let rows: Row[] = [];
+  try {
+    rows = JSON.parse(payload);
+  } catch {
+    return;
+  }
+
+  // 入力なしの行(全フィールドが0 or 空)はスキップ
+  const meaningful = rows.filter((r) => {
+    const numFields = [
+      r.plate_appearances,
+      r.ab,
+      r.hits,
+      r.rbi,
+      r.sb,
+      r.ip,
+      r.er,
+      r.runs_allowed,
+      r.pitcher_so,
+      r.pitcher_bb,
+      r.hbp_allowed,
+      r.pitcher_h,
+      r.hr_allowed,
+    ];
+    const hasNumber = numFields.some((v) => (v ?? 0) > 0);
+    const hasText = (r.batting_detail ?? "") !== "" || (r.fielding_great ?? "") !== "";
+    return hasNumber || hasText;
+  });
+
+  const supabase = getSupabaseServerClient();
+  if (meaningful.length === 0) {
+    revalidatePath(`/stats/input/${game_id}`);
+    return;
+  }
+
+  const records = meaningful.map((r) => ({
+    game_id,
+    player_id: r.player_id,
+    plate_appearances: r.plate_appearances ?? 0,
+    ab: r.ab ?? 0,
+    hits: r.hits ?? 0,
+    rbi: r.rbi ?? 0,
+    sb: r.sb ?? 0,
+    batting_detail: r.batting_detail ?? null,
+    fielding_great: r.fielding_great ?? null,
+    ip: r.ip ?? 0,
+    er: r.er ?? 0,
+    runs_allowed: r.runs_allowed ?? 0,
+    pitcher_so: r.pitcher_so ?? 0,
+    pitcher_bb: r.pitcher_bb ?? 0,
+    hbp_allowed: r.hbp_allowed ?? 0,
+    pitcher_h: r.pitcher_h ?? 0,
+    hr_allowed: r.hr_allowed ?? 0,
+  }));
+
+  const { error } = await supabase
+    .from("game_stats")
+    .upsert(records, { onConflict: "game_id,player_id" });
+  if (error) throw new Error(`一括保存に失敗: ${error.message}`);
+
+  revalidatePath(`/stats/input/${game_id}`);
+  revalidatePath(`/schedule/${game_id}`);
+}
+
 export async function deletePlayerStats(formData: FormData) {
   const game_id = String(formData.get("game_id") ?? "");
   const player_id = String(formData.get("player_id") ?? "");
