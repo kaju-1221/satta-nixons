@@ -26,6 +26,8 @@ export default function InningsScoreEditor({ gameId, initial }: Props) {
   });
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // 先攻/後攻: true=Satta先攻(表に攻撃) / false=相手先攻
+  const [ourFirst, setOurFirst] = useState<boolean>(true);
 
   const ourTotal = Object.values(our).reduce((s, v) => s + (v || 0), 0);
   const oppTotal = Object.values(opp).reduce((s, v) => s + (v || 0), 0);
@@ -57,6 +59,13 @@ export default function InningsScoreEditor({ gameId, initial }: Props) {
           🏟 イニング別スコア
         </h3>
         <div className="flex items-center gap-2 text-sm">
+          <button
+            type="button"
+            onClick={() => setOurFirst(!ourFirst)}
+            className="px-2 py-1 rounded border-2 border-[var(--pawapro-navy)] text-[var(--pawapro-navy)] hover:bg-zinc-100 font-bold text-xs"
+          >
+            ⇅ Satta {ourFirst ? "先攻" : "後攻"}
+          </button>
           <button
             type="button"
             onClick={() => setMaxInnings(Math.max(1, maxInnings - 1))}
@@ -91,44 +100,38 @@ export default function InningsScoreEditor({ gameId, initial }: Props) {
             </tr>
           </thead>
           <tbody>
-            <tr className="border-t border-zinc-200">
-              <td className="px-2 py-1 font-extrabold whitespace-nowrap">
-                Satta
-              </td>
-              {Array.from({ length: maxInnings }, (_, i) => i + 1).map((i) => (
-                <td key={i} className="px-1 py-1">
-                  <input
-                    type="number"
-                    min={0}
-                    value={our[i] ?? 0}
-                    onChange={(e) => setVal("our", i, e.target.value)}
-                    className="w-12 text-center rounded border-2 border-zinc-300 px-1 py-0.5 font-bold tabular-nums"
-                  />
+            {(ourFirst
+              ? ([
+                  { side: "our", label: "Satta", state: our, total: ourTotal },
+                  { side: "opp", label: "相手", state: opp, total: oppTotal },
+                ] as const)
+              : ([
+                  { side: "opp", label: "相手", state: opp, total: oppTotal },
+                  { side: "our", label: "Satta", state: our, total: ourTotal },
+                ] as const)
+            ).map(({ side, label, state, total }) => (
+              <tr key={side} className="border-t border-zinc-200">
+                <td className="px-2 py-1 font-extrabold whitespace-nowrap">
+                  {label}
                 </td>
-              ))}
-              <td className="px-3 py-1 text-center bignum text-2xl">
-                {ourTotal}
-              </td>
-            </tr>
-            <tr className="border-t border-zinc-200">
-              <td className="px-2 py-1 font-extrabold whitespace-nowrap">
-                相手
-              </td>
-              {Array.from({ length: maxInnings }, (_, i) => i + 1).map((i) => (
-                <td key={i} className="px-1 py-1">
-                  <input
-                    type="number"
-                    min={0}
-                    value={opp[i] ?? 0}
-                    onChange={(e) => setVal("opp", i, e.target.value)}
-                    className="w-12 text-center rounded border-2 border-zinc-300 px-1 py-0.5 font-bold tabular-nums"
-                  />
+                {Array.from({ length: maxInnings }, (_, i) => i + 1).map((i) => (
+                  <td key={i} className="px-1 py-1">
+                    <input
+                      type="number"
+                      min={0}
+                      value={state[i] ?? 0}
+                      onChange={(e) =>
+                        setVal(side as "our" | "opp", i, e.target.value)
+                      }
+                      className="w-12 text-center rounded border-2 border-zinc-300 px-1 py-0.5 font-bold tabular-nums"
+                    />
+                  </td>
+                ))}
+                <td className="px-3 py-1 text-center bignum text-2xl">
+                  {total}
                 </td>
-              ))}
-              <td className="px-3 py-1 text-center bignum text-2xl">
-                {oppTotal}
-              </td>
-            </tr>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

@@ -78,7 +78,10 @@ export async function generateGameComment(input: CommentInput): Promise<string> 
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.7,
-        maxOutputTokens: 1200,
+        maxOutputTokens: 4096,
+        // Gemini 2.5 Flash は思考(thinking)に多くのトークンを使うため、
+        // thinkingBudget=0 で無効化して本文生成にトークンを集中
+        thinkingConfig: { thinkingBudget: 0 },
       },
     }),
   });
