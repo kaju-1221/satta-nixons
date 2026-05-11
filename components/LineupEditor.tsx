@@ -171,11 +171,12 @@ export default function LineupEditor({
   }
 
   const totalIp = rows.reduce((sum, r) => sum + (r.innings_played || 0), 0);
+  // 投手起用: 1イニング以上投げた選手を 打順順 に表示
   const pitcherRows = rows
     .filter((r) => (r.innings_played || 0) >= 1)
     .sort(
       (a, b) =>
-        (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
+        (a.batting_order ?? 999) - (b.batting_order ?? 999) ||
         (b.innings_played || 0) - (a.innings_played || 0)
     );
 

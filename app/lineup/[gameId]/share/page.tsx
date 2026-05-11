@@ -60,7 +60,7 @@ export default async function LineupSharePage({
     .filter((r) => (r.innings_played || 0) >= 1)
     .sort(
       (a, b) =>
-        (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
+        (a.batting_order ?? 999) - (b.batting_order ?? 999) ||
         (b.innings_played || 0) - (a.innings_played || 0)
     );
 
