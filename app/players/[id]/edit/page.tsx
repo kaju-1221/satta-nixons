@@ -83,6 +83,16 @@ export default async function PlayerEditPage({
           </Field>
         </div>
 
+        <Field label="自己紹介文">
+          <textarea
+            name="profile_text"
+            defaultValue={stats.profile_text ?? ""}
+            rows={5}
+            className="input"
+            placeholder="自己紹介・意気込みなど"
+          />
+        </Field>
+
         <label className="flex items-center gap-2">
           <input
             type="checkbox"

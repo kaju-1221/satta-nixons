@@ -35,6 +35,7 @@ export async function updatePlayer(formData: FormData) {
   const isPitcherLimited = formData.get("is_pitcher_limited") === "on";
   const number = String(formData.get("number") ?? "").trim();
   const experience = String(formData.get("experience") ?? "").trim();
+  const profile_text = String(formData.get("profile_text") ?? "").trim();
 
   const supabase = getSupabaseServerClient();
   const { data: existing } = await supabase
@@ -51,7 +52,12 @@ export async function updatePlayer(formData: FormData) {
       name,
       positions,
       is_pitcher_limited: isPitcherLimited,
-      stats_json: { ...existingStats, number, experience },
+      stats_json: {
+        ...existingStats,
+        number,
+        experience,
+        profile_text: profile_text === "" ? null : profile_text,
+      },
     })
     .eq("id", id);
 

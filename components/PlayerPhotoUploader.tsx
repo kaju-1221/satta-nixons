@@ -7,10 +7,11 @@ type Props = {
 };
 
 export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
+  const hasPhoto = !!currentUrl;
   return (
     <div className="space-y-3">
-      {currentUrl ? (
-        <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3">
+        {hasPhoto ? (
           <div className="relative w-24 h-24 rounded-full overflow-hidden ring-4 ring-[var(--pawapro-gold)]">
             <Image
               src={currentUrl}
@@ -21,6 +22,12 @@ export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
               unoptimized
             />
           </div>
+        ) : (
+          <div className="w-24 h-24 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-400 text-xs">
+            顔写真なし
+          </div>
+        )}
+        {hasPhoto && (
           <form action={deletePlayerPhoto}>
             <input type="hidden" name="player_id" value={playerId} />
             <button
@@ -30,15 +37,14 @@ export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
               🗑 写真を削除
             </button>
           </form>
-        </div>
-      ) : (
-        <div className="w-24 h-24 rounded-full bg-zinc-200 flex items-center justify-center text-zinc-400 text-xs">
-          顔写真なし
-        </div>
-      )}
+        )}
+      </div>
 
       <form action={uploadPlayerPhoto} className="space-y-2">
         <input type="hidden" name="player_id" value={playerId} />
+        <p className="text-sm font-bold text-zinc-700">
+          {hasPhoto ? "写真を入れ替える" : "写真をアップロード"}
+        </p>
         <input
           type="file"
           name="photo"
@@ -50,9 +56,11 @@ export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
           type="submit"
           className="text-sm bg-[var(--pawapro-navy)] text-white font-bold px-3 py-1.5 rounded hover:bg-[var(--pawapro-navy2)]"
         >
-          📷 写真をアップロード
+          {hasPhoto ? "🔄 この写真に入れ替える" : "📷 写真をアップロード"}
         </button>
-        <p className="text-xs text-zinc-500">JPEG / PNG / WebP 対応。1選手1枚。</p>
+        <p className="text-xs text-zinc-500">
+          JPEG / PNG / WebP 対応。1選手1枚 (新しい写真をアップロードすると自動で置き換わります)。
+        </p>
       </form>
     </div>
   );
