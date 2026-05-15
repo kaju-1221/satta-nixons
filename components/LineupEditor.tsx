@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   DndContext,
   closestCenter,
@@ -44,6 +44,17 @@ export default function LineupEditor({
   const [rows, setRows] = useState<LineupRow[]>(initialRows);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // 投手起用順序を独立した state で持つ(IP>=1 の選手の id を順番に保持)
+  const [pitcherIdOrder, setPitcherIdOrder] = useState<string[]>(() =>
+    initialRows
+      .filter((r) => (r.innings_played || 0) >= 1)
+      .sort(
+        (a, b) =>
+          (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
+          (a.batting_order ?? 999) - (b.batting_order ?? 999)
+      )
+      .map((r) => r.player_id)
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -162,23 +173,36 @@ export default function LineupEditor({
 
   async function save() {
     setSaving(true);
+    // 投手の表示順序を pitcher_order に焼き直して保存
+    const pitcherOrderMap = new Map<string, number>();
+    pitcherRows.forEach((r, i) => pitcherOrderMap.set(r.player_id, i + 1));
+    const rowsToSave = rows.map((r) =>
+      pitcherOrderMap.has(r.player_id)
+        ? { ...r, pitcher_order: pitcherOrderMap.get(r.player_id)! }
+        : { ...r, pitcher_order: null }
+    );
     const fd = new FormData();
     fd.set("game_id", gameId);
-    fd.set("payload", JSON.stringify(rows));
+    fd.set("payload", JSON.stringify(rowsToSave));
     await saveLineup(fd);
     setSaving(false);
     setSavedAt(new Date());
   }
 
   const totalIp = rows.reduce((sum, r) => sum + (r.innings_played || 0), 0);
-  // 投手起用: 1イニング以上投げた選手を 打順順 に表示
-  const pitcherRows = rows
-    .filter((r) => (r.innings_played || 0) >= 1)
-    .sort(
-      (a, b) =>
-        (a.batting_order ?? 999) - (b.batting_order ?? 999) ||
-        (b.innings_played || 0) - (a.innings_played || 0)
-    );
+  // 投手起用: pitcherIdOrder の順で並べる。
+  // 新たに IP>=1 になった選手は末尾に追加、IP=0 になった選手は除外する。
+  const eligiblePitchers = rows.filter((r) => (r.innings_played || 0) >= 1);
+  const eligibleIds = new Set(eligiblePitchers.map((r) => r.player_id));
+  const orderedIds = [
+    ...pitcherIdOrder.filter((id) => eligibleIds.has(id)),
+    ...eligiblePitchers
+      .filter((r) => !pitcherIdOrder.includes(r.player_id))
+      .map((r) => r.player_id),
+  ];
+  const pitcherRows = orderedIds
+    .map((id) => eligiblePitchers.find((r) => r.player_id === id))
+    .filter((r): r is LineupRow => r != null);
 
   return (
     <div className="space-y-4">
@@ -230,7 +254,7 @@ export default function LineupEditor({
       {/* 投手登板表 */}
       <div className="pawapro-panel p-4">
         <h3 className="text-base font-extrabold text-[var(--pawapro-navy)] mb-2">
-          🎯 投手起用 (⋮⋮ をドラッグ または ▲▼ で順序変更)
+          🎯 投手起用 (行をドラッグ または ▲▼ で順序変更)
         </h3>
         {pitcherRows.length === 0 ? (
           <p className="text-sm text-zinc-500">
@@ -242,21 +266,20 @@ export default function LineupEditor({
             collisionDetection={closestCenter}
             onDragEnd={handlePitcherDragEnd}
           >
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-zinc-600 border-b border-zinc-200">
-                  <th className="py-1 w-6"></th>
-                  <th className="py-1 w-8 text-center">順</th>
-                  <th className="py-1">投手</th>
-                  <th className="py-1 w-16 text-center">投球回</th>
-                  <th className="py-1 w-14 text-center">並替</th>
-                </tr>
-              </thead>
+            <div className="w-full text-sm">
+              {/* ヘッダ */}
+              <div className="grid grid-cols-[24px_32px_1fr_64px_56px] gap-1 items-center text-left text-xs text-zinc-600 border-b border-zinc-200 py-1">
+                <div></div>
+                <div className="text-center">順</div>
+                <div>投手</div>
+                <div className="text-center">投球回</div>
+                <div className="text-center">並替</div>
+              </div>
               <SortableContext
                 items={pitcherRows.map((r) => r.player_id)}
                 strategy={verticalListSortingStrategy}
               >
-                <tbody>
+                <div>
                   {pitcherRows.map((r, i) => (
                     <PitcherSortableRow
                       key={r.player_id}
@@ -265,18 +288,20 @@ export default function LineupEditor({
                       onMove={movePitcherDir}
                     />
                   ))}
-                  <tr>
-                    <td colSpan={3} className="py-1 font-bold text-zinc-700">
-                      合計
-                    </td>
-                    <td className="py-1 text-center font-display text-xl text-[var(--pawapro-navy)]">
-                      {totalIp} <span className="text-xs text-zinc-500">/ {innings}</span>
-                    </td>
-                    <td></td>
-                  </tr>
-                </tbody>
+                </div>
               </SortableContext>
-            </table>
+              {/* 合計行 (SortableContext の外に出す) */}
+              <div className="grid grid-cols-[24px_32px_1fr_64px_56px] gap-1 items-center py-1 border-t border-zinc-200">
+                <div></div>
+                <div></div>
+                <div className="font-bold text-zinc-700">合計</div>
+                <div className="text-center font-display text-xl text-[var(--pawapro-navy)]">
+                  {totalIp}{" "}
+                  <span className="text-xs text-zinc-500">/ {innings}</span>
+                </div>
+                <div></div>
+              </div>
+            </div>
           </DndContext>
         )}
       </div>
@@ -299,36 +324,27 @@ export default function LineupEditor({
     </div>
   );
 
-  function applyPitcherOrder(orderedIds: string[]) {
-    const orderMap = new Map<string, number>();
-    orderedIds.forEach((id, i) => orderMap.set(id, i + 1));
-    setRows((prev) =>
-      prev.map((r) =>
-        orderMap.has(r.player_id)
-          ? { ...r, pitcher_order: orderMap.get(r.player_id)! }
-          : r
-      )
-    );
-  }
-
   function movePitcherDir(playerId: string, dir: -1 | 1) {
-    const pitchers = pitcherRows.map((r) => r.player_id);
-    const idx = pitchers.indexOf(playerId);
-    if (idx < 0) return;
-    const target = idx + dir;
-    if (target < 0 || target >= pitchers.length) return;
-    [pitchers[idx], pitchers[target]] = [pitchers[target], pitchers[idx]];
-    applyPitcherOrder(pitchers);
+    setPitcherIdOrder((prev) => {
+      const idx = prev.indexOf(playerId);
+      if (idx < 0) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return copy;
+    });
   }
 
   function handlePitcherDragEnd(e: DragEndEvent) {
     const { active, over } = e;
     if (!over || active.id === over.id) return;
-    const ids = pitcherRows.map((r) => r.player_id);
-    const oldIdx = ids.indexOf(String(active.id));
-    const newIdx = ids.indexOf(String(over.id));
-    if (oldIdx < 0 || newIdx < 0) return;
-    applyPitcherOrder(arrayMove(ids, oldIdx, newIdx));
+    setPitcherIdOrder((prev) => {
+      const oldIdx = prev.indexOf(String(active.id));
+      const newIdx = prev.indexOf(String(over.id));
+      if (oldIdx < 0 || newIdx < 0) return prev;
+      return arrayMove(prev, oldIdx, newIdx);
+    });
   }
 }
 
@@ -352,38 +368,35 @@ function PitcherSortableRow({
     isDragging,
   } = useSortable({ id: r.player_id });
   const style = {
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
     transition,
     opacity: isDragging ? 0.5 : 1,
     background: isDragging ? "var(--pawapro-cream)" : undefined,
   };
+  // ▲▼ボタンはドラッグ開始を抑止する
+  const stopDrag = (e: ReactPointerEvent) => e.stopPropagation();
   return (
-    <tr
+    <div
       ref={setNodeRef}
       style={style}
-      className="border-b border-zinc-100"
+      {...attributes}
+      {...listeners}
+      className="grid grid-cols-[24px_32px_1fr_64px_56px] gap-1 items-center border-b border-zinc-100 py-1 cursor-grab touch-none active:cursor-grabbing select-none"
     >
-      <td className="py-1 text-center">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          aria-label="ドラッグして順序変更"
-          className="cursor-grab touch-none px-1 text-zinc-400 hover:text-zinc-700 active:cursor-grabbing"
-        >
-          ⋮⋮
-        </button>
-      </td>
-      <td className="py-1 text-center font-extrabold text-[var(--pawapro-navy)]">
+      <div className="text-center text-zinc-400" aria-hidden>
+        ⋮⋮
+      </div>
+      <div className="text-center font-extrabold text-[var(--pawapro-navy)]">
         {orderNo}
-      </td>
-      <td className="py-1 font-bold">{r.player_name}</td>
-      <td className="py-1 text-center font-display text-lg">
+      </div>
+      <div className="font-bold truncate">{r.player_name}</div>
+      <div className="text-center font-display text-lg">
         {r.innings_played}
-      </td>
-      <td className="py-1 text-center whitespace-nowrap">
+      </div>
+      <div className="text-center whitespace-nowrap">
         <button
           type="button"
+          onPointerDown={stopDrag}
           onClick={() => onMove(r.player_id, -1)}
           className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
           aria-label="上へ"
@@ -392,14 +405,15 @@ function PitcherSortableRow({
         </button>
         <button
           type="button"
+          onPointerDown={stopDrag}
           onClick={() => onMove(r.player_id, 1)}
           className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
           aria-label="下へ"
         >
           ▼
         </button>
-      </td>
-    </tr>
+      </div>
+    </div>
   );
 }
 
