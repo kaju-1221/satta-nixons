@@ -93,11 +93,10 @@ export async function GET(req: NextRequest) {
         const md = r.game_date.slice(5).replace("-", "/");
         const time = r.start_time ? ` ${r.start_time}〜` : "";
         const place = [r.ward, r.field].filter(Boolean).join(" ");
-        return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}\n${place ? `📍 ${place}` : ""}`.trim();
+        return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}${place ? `\n📍 ${place}` : ""}`;
       });
       const header = `🔔 新しい土曜の対戦募集 (${newSaturdayRecruitments.length} 件)`;
-      const footer = `\n${publicEnv.siteUrl}/recruitments`;
-      const text = `${header}\n\n${lines.join("\n\n")}${footer}`;
+      const text = `${header}\n\n${lines.join("\n\n")}\n\n${publicEnv.siteUrl}/recruitments`;
       await sendLineText(text);
       result.line.sent = newSaturdayRecruitments.length;
     } catch (e) {
