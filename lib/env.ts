@@ -29,6 +29,10 @@ export const env = {
     teamId: optional("TS_LEAGUE_TEAM_ID") ?? "satta",
     password: optional("TS_LEAGUE_PASSWORD"),
   },
+  line: {
+    accessToken: optional("LINE_CHANNEL_ACCESS_TOKEN"),
+    userId: optional("LINE_USER_ID"),
+  },
 };
 
 export const publicEnv = {

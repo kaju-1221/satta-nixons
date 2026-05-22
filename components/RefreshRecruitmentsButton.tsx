@@ -22,8 +22,13 @@ export default function RefreshRecruitmentsButton() {
           startTransition(async () => {
             try {
               const r: RefreshResult = await refreshRecruitments();
+              const lineMsg = r.line_error
+                ? ` / LINE: ❌ ${r.line_error}`
+                : r.line_sent > 0
+                  ? ` / LINE 通知 ${r.line_sent} 件送信`
+                  : "";
               setMessage(
-                `✅ 新規 ${r.inserted} 件追加 (うち土曜 ${r.saturday_new} 件) / 募集中 ${r.active} 件 / 取得 ${r.total} 件`
+                `✅ 新規 ${r.inserted} 件追加 (うち土曜 ${r.saturday_new} 件) / 募集中 ${r.active} 件 / 取得 ${r.total} 件${lineMsg}`
               );
             } catch (e) {
               const msg = e instanceof Error ? e.message : String(e);

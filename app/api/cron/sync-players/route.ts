@@ -4,8 +4,10 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   fetchRecruitments,
   filterActiveRecruitments,
+  type Recruitment,
 } from "@/lib/scraper/recruitments";
 import { publicEnv } from "@/lib/env";
+import { sendLineText } from "@/lib/line";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +36,9 @@ export async function GET(req: NextRequest) {
     sync: { ok: false, error: null as string | null },
     recruitments: { checked: 0, inserted: 0, saturday_new: 0, error: null as string | null },
     reminder: { created: 0, error: null as string | null },
+    line: { sent: 0, error: null as string | null },
   };
+  const newSaturdayRecruitments: Recruitment[] = [];
 
   // 1. 選手成績 + リーグ順位の軽量同期 (10〜20秒)
   try {
@@ -75,10 +79,30 @@ export async function GET(req: NextRequest) {
           link_url: `${publicEnv.siteUrl}/recruitments`,
         });
         result.recruitments.saturday_new += 1;
+        newSaturdayRecruitments.push(r);
       }
     }
   } catch (e) {
     result.recruitments.error = e instanceof Error ? e.message : String(e);
+  }
+
+  // 2.5. LINE 通知: 新規土曜募集があれば 1 メッセージにまとめて送信
+  if (newSaturdayRecruitments.length > 0) {
+    try {
+      const lines = newSaturdayRecruitments.map((r) => {
+        const md = r.game_date.slice(5).replace("-", "/");
+        const time = r.start_time ? ` ${r.start_time}〜` : "";
+        const place = [r.ward, r.field].filter(Boolean).join(" ");
+        return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}\n${place ? `📍 ${place}` : ""}`.trim();
+      });
+      const header = `🔔 新しい土曜の対戦募集 (${newSaturdayRecruitments.length} 件)`;
+      const footer = `\n${publicEnv.siteUrl}/recruitments`;
+      const text = `${header}\n\n${lines.join("\n\n")}${footer}`;
+      await sendLineText(text);
+      result.line.sent = newSaturdayRecruitments.length;
+    } catch (e) {
+      result.line.error = e instanceof Error ? e.message : String(e);
+    }
   }
 
   // 3. 成績入力リマインド (5秒以内)
