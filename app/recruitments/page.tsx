@@ -1,4 +1,5 @@
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import RefreshRecruitmentsButton from "@/components/RefreshRecruitmentsButton";
 
 export const dynamic = "force-dynamic";
 
@@ -15,23 +16,43 @@ type Recruitment = {
 export default async function RecruitmentsPage() {
   const supabase = getSupabaseServerClient();
   const today = new Date().toISOString().slice(0, 10);
-  const { data } = await supabase
-    .from("recruitments")
-    .select("*")
-    .gte("game_date", today)
-    .order("game_date", { ascending: true });
+  const [{ data }, { data: latest }] = await Promise.all([
+    supabase
+      .from("recruitments")
+      .select("*")
+      .gte("game_date", today)
+      .order("game_date", { ascending: true }),
+    supabase
+      .from("recruitments")
+      .select("detected_at")
+      .order("detected_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
   const items = (data as Recruitment[] | null) ?? [];
+  const lastDetectedAt = (latest as { detected_at: string } | null)
+    ?.detected_at;
 
   const saturday = items.filter((r) => isSaturday(r.game_date));
   const others = items.filter((r) => !isSaturday(r.game_date));
 
   return (
     <main className="max-w-3xl mx-auto px-4 py-6 space-y-8">
-      <header>
-        <h1 className="bignum text-3xl mb-1">現在募集中の試合</h1>
-        <p className="text-base text-zinc-700">
-          スカイツリーグの「対戦募集掲載済み」から日次で取得しています。
-        </p>
+      <header className="space-y-3">
+        <div>
+          <h1 className="bignum text-3xl mb-1">現在募集中の試合</h1>
+          <p className="text-base text-zinc-700">
+            スカイツリーグの「対戦募集掲載済み」から日次で取得しています。
+          </p>
+        </div>
+        <div className="pawapro-panel p-3 space-y-2">
+          <RefreshRecruitmentsButton />
+          {lastDetectedAt && (
+            <p className="text-xs text-zinc-500">
+              最終取得: {formatDateTime(lastDetectedAt)}
+            </p>
+          )}
+        </div>
       </header>
 
       <section>
@@ -68,6 +89,17 @@ export default async function RecruitmentsPage() {
 function isSaturday(iso: string): boolean {
   const d = new Date(iso);
   return d.getDay() === 6;
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("ja-JP", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function RecruitmentCard({
