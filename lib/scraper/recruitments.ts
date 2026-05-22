@@ -116,6 +116,7 @@ export async function fetchRecruitments(): Promise<Recruitment[]> {
 
 /**
  * 過去日付・終了済みなどを除外して、現在募集中の試合だけ返す。
+ * 「対戦募集掲載済み」テーブルに掲載されている時点で募集中とみなす。
  */
 export function filterActiveRecruitments(
   recruitments: Recruitment[]
@@ -123,19 +124,10 @@ export function filterActiveRecruitments(
   const todayIso = new Date().toISOString().slice(0, 10);
   return recruitments.filter((r) => {
     if (r.game_date < todayIso) return false;
-    // ステータスに「終了」「成立」が入っていれば除外
+    // ステータスに「終了」「成立」「キャンセル」が入っていれば除外
     if (/終了|成立|キャンセル/.test(r.status)) return false;
     // 自チーム発信は対象外(他チームの募集に応募する想定)
     if (r.posting_team && /satta|nixons/i.test(r.posting_team)) return false;
-    // 「対戦相手募集中」のものに絞る
-    if (
-      r.opponent_team &&
-      !/対戦相手募集|募集中/.test(r.opponent_team) &&
-      r.opponent_team !== ""
-    ) {
-      // 既に対戦相手が決まっていれば対象外
-      return false;
-    }
     return true;
   });
 }
