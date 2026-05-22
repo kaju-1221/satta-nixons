@@ -6,7 +6,6 @@ import {
   closestCenter,
   KeyboardSensor,
   PointerSensor,
-  TouchSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -56,11 +55,10 @@ export default function LineupEditor({
       .map((r) => r.player_id)
   );
 
+  // PointerSensor は mouse/touch/pen を統一して扱う。TouchSensor との併用は競合を起こすため
+  // モバイルでも PointerSensor のみで運用する。
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 200, tolerance: 5 },
-    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
@@ -325,26 +323,25 @@ export default function LineupEditor({
   );
 
   function movePitcherDir(playerId: string, dir: -1 | 1) {
-    setPitcherIdOrder((prev) => {
-      const idx = prev.indexOf(playerId);
-      if (idx < 0) return prev;
-      const target = idx + dir;
-      if (target < 0 || target >= prev.length) return prev;
-      const copy = [...prev];
-      [copy[idx], copy[target]] = [copy[target], copy[idx]];
-      return copy;
-    });
+    // pitcherRows は新規投手も含む最新の表示順 (pitcherIdOrder + 未登録投手の末尾追加)
+    const currentOrder = pitcherRows.map((r) => r.player_id);
+    const idx = currentOrder.indexOf(playerId);
+    if (idx < 0) return;
+    const target = idx + dir;
+    if (target < 0 || target >= currentOrder.length) return;
+    const next = [...currentOrder];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setPitcherIdOrder(next);
   }
 
   function handlePitcherDragEnd(e: DragEndEvent) {
     const { active, over } = e;
     if (!over || active.id === over.id) return;
-    setPitcherIdOrder((prev) => {
-      const oldIdx = prev.indexOf(String(active.id));
-      const newIdx = prev.indexOf(String(over.id));
-      if (oldIdx < 0 || newIdx < 0) return prev;
-      return arrayMove(prev, oldIdx, newIdx);
-    });
+    const currentOrder = pitcherRows.map((r) => r.player_id);
+    const oldIdx = currentOrder.indexOf(String(active.id));
+    const newIdx = currentOrder.indexOf(String(over.id));
+    if (oldIdx < 0 || newIdx < 0) return;
+    setPitcherIdOrder(arrayMove(currentOrder, oldIdx, newIdx));
   }
 }
 
@@ -373,8 +370,10 @@ function PitcherSortableRow({
     opacity: isDragging ? 0.5 : 1,
     background: isDragging ? "var(--pawapro-cream)" : undefined,
   };
-  // ▲▼ボタンはドラッグ開始を抑止する
-  const stopDrag = (e: ReactPointerEvent) => e.stopPropagation();
+  // ▲▼ボタンはドラッグ開始を抑止する (capture phase で止めて PointerSensor まで届かないように)
+  const stopDrag = (e: ReactPointerEvent) => {
+    e.stopPropagation();
+  };
   return (
     <div
       ref={setNodeRef}
@@ -396,18 +395,24 @@ function PitcherSortableRow({
       <div className="text-center whitespace-nowrap">
         <button
           type="button"
-          onPointerDown={stopDrag}
-          onClick={() => onMove(r.player_id, -1)}
-          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
+          onPointerDownCapture={stopDrag}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMove(r.player_id, -1);
+          }}
+          className="px-2 py-1 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
           aria-label="上へ"
         >
           ▲
         </button>
         <button
           type="button"
-          onPointerDown={stopDrag}
-          onClick={() => onMove(r.player_id, 1)}
-          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
+          onPointerDownCapture={stopDrag}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMove(r.player_id, 1);
+          }}
+          className="px-2 py-1 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
           aria-label="下へ"
         >
           ▼
