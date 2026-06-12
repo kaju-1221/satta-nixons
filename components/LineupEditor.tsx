@@ -214,16 +214,17 @@ export default function LineupEditor({
           collisionDetection={closestCenter}
           onDragEnd={handleDragEnd}
         >
+          <div className="overflow-x-auto">
           <table className="w-full text-sm sm:text-base table-fixed">
             <thead>
               <tr className="text-left text-sm text-zinc-600 border-b-2 border-zinc-200">
-                <th className="py-2 w-6"></th>
-                <th className="py-2 w-8 text-center">#</th>
-                <th className="py-2 w-[72px] sm:w-auto">選手</th>
-                <th className="py-2 w-14 sm:w-20 text-center">守備</th>
-                <th className="py-2 w-16 sm:w-24 text-center">交代後</th>
-                <th className="py-2 w-12 sm:w-16 text-center">投球回</th>
-                <th className="py-2 w-14 sm:w-20 text-center">並替</th>
+                <th className="py-2 w-5 sm:w-6"></th>
+                <th className="py-2 w-7 sm:w-8 text-center">#</th>
+                <th className="py-2 w-[64px] sm:w-auto">選手</th>
+                <th className="py-2 w-12 sm:w-20 text-center">守備</th>
+                <th className="py-2 w-14 sm:w-24 text-center">交代後</th>
+                <th className="py-2 w-10 sm:w-16 text-center">投球回</th>
+                <th className="py-2 w-9 sm:w-20 text-center">並替</th>
               </tr>
             </thead>
             <SortableContext
@@ -246,6 +247,7 @@ export default function LineupEditor({
               </tbody>
             </SortableContext>
           </table>
+          </div>
         </DndContext>
       </div>
 
@@ -601,23 +603,25 @@ function SortableRow({
           className="w-10 sm:w-12 rounded border-2 border-zinc-300 px-0.5 py-1 text-center text-sm font-bold tabular-nums"
         />
       </td>
-      <td className="py-2 text-center whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => onMove(r.player_id, -1)}
-          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded mr-0.5 hover:bg-zinc-100"
-          aria-label="上へ"
-        >
-          ▲
-        </button>
-        <button
-          type="button"
-          onClick={() => onMove(r.player_id, 1)}
-          className="px-1 py-0.5 text-sm font-bold border border-zinc-300 rounded hover:bg-zinc-100"
-          aria-label="下へ"
-        >
-          ▼
-        </button>
+      <td className="py-2">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onMove(r.player_id, -1)}
+            className="px-1 py-0.5 text-xs sm:text-sm font-bold leading-none border border-zinc-300 rounded hover:bg-zinc-100"
+            aria-label="上へ"
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            onClick={() => onMove(r.player_id, 1)}
+            className="px-1 py-0.5 text-xs sm:text-sm font-bold leading-none border border-zinc-300 rounded hover:bg-zinc-100"
+            aria-label="下へ"
+          >
+            ▼
+          </button>
+        </div>
       </td>
     </tr>
   );
