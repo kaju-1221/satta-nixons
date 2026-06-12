@@ -61,30 +61,24 @@ const OUTFIELD: Position[] = ["LF", "CF", "RF"];
 
 /**
  * 自動オーダー生成
- *  - 出席率 x 0.7 + 打率 x 0.3 で優先度
+ *  - 出席率×0.5 + 打率×0.2 + OPS×0.15 + 盗塁×0.15 で優先度
+ *  - マネージャーは除外
  *  - 投手 → 捕手 → 内野 → 外野 → 残りはDH or BENCH
- *  - 投手制限あり選手は最大 pitcherMaxInnings イニング、足りなければ別の投手で繋ぐ
+ *  - 全投手1人あたり最大 pitcherMaxInnings(デフォルト3)イニング
  *  - 打順 = 優先度順(編集前提)
  */
 export function generateLineup(input: GeneratorInput): GeneratorOutput {
   const attendingIds = new Set(
     input.attendances.filter((a) => a.status === "attending").map((a) => a.player_id)
   );
-  const attending = input.players.filter((p) => attendingIds.has(p.id));
+  const attending = input.players.filter((p) => {
+    if (!attendingIds.has(p.id)) return false;
+    const exp = (p.stats_json as PlayerStats)?.experience ?? "";
+    if (typeof exp === "string" && exp.includes("マネージャー")) return false;
+    return true;
+  });
 
-  // 優先度スコア — 規定打席到達を優先 + 出席率 + 各種成績の総合
-  const maxHits = Math.max(
-    1,
-    ...attending.map((p) => (p.stats_json as PlayerStats)?.hits ?? 0)
-  );
-  const maxRbi = Math.max(
-    1,
-    ...attending.map((p) => (p.stats_json as PlayerStats)?.rbi ?? 0)
-  );
-  const maxHr = Math.max(
-    1,
-    ...attending.map((p) => (p.stats_json as PlayerStats)?.hr ?? 0)
-  );
+  // 優先度スコア: 出席率×0.5 + 打率×0.2 + OPS×0.15 + 盗塁×0.15
   const maxSb = Math.max(
     1,
     ...attending.map((p) => (p.stats_json as PlayerStats)?.sb ?? 0)
@@ -95,30 +89,11 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
     const s = (p.stats_json as PlayerStats) ?? {};
     const avg = typeof s.avg === "number" ? s.avg : 0;
     const ops = typeof s.ops === "number" ? s.ops : 0;
-    const hits = typeof s.hits === "number" ? s.hits : 0;
-    const rbi = typeof s.rbi === "number" ? s.rbi : 0;
-    const hr = typeof s.hr === "number" ? s.hr : 0;
     const sb = typeof s.sb === "number" ? s.sb : 0;
 
-    // 各成績を 0-1 に正規化(チーム内最大値で割る)
-    const hitsN = hits / maxHits;
-    const rbiN = rbi / maxRbi;
-    const hrN = hr / maxHr;
     const sbN = sb / maxSb;
 
-    // 規定打席到達ボーナス
-    const qBonus = s.qualified ? 0.3 : 0;
-
-    // 加重スコア(合計1.0前後 + ボーナス)
-    const stat =
-      avg * 0.25 +
-      ops * 0.5 + // OPS は 0〜2程度。重みを大きめに
-      hitsN * 0.1 +
-      rbiN * 0.05 +
-      hrN * 0.05 +
-      sbN * 0.05;
-
-    return rate * 0.4 + stat * 0.6 + qBonus;
+    return rate * 0.5 + avg * 0.2 + ops * 0.15 + sbN * 0.15;
   };
   const sorted = [...attending].sort((a, b) => scoreOf(b) - scoreOf(a));
 
@@ -206,7 +181,7 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
   }
 
   // 投手継投: 守備位置に P を持つ選手は全員 rotation に入れる(IP=0 でも入れる)
-  // 投手制限ありの選手は最大 maxIp イニングまで
+  // 全投手 1人あたり最大 maxIp イニングまで
   const innings = input.innings ?? 7;
   const maxIp = input.pitcherMaxInnings ?? 3;
   const rotation: GeneratorOutput["pitcherRotation"] = [];
@@ -220,7 +195,7 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
   for (const p of orderedPitchers) {
     let ip = 0;
     if (remainIp > 0) {
-      ip = p.is_pitcher_limited ? Math.min(maxIp, remainIp) : remainIp;
+      ip = Math.min(maxIp, remainIp);
     }
     rotation.push({ player_id: p.id, player_name: p.name, innings: ip });
     remainIp -= ip;

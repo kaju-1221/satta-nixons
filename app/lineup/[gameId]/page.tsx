@@ -173,13 +173,12 @@ export default async function LineupPage({
         <summary className="cursor-pointer font-bold">自動生成のロジック</summary>
         <ul className="list-disc pl-5 mt-2 space-y-1 leading-relaxed">
           <li>
-            出席者(⭕出席のみ)から優先度を計算:{" "}
-            <b>過去の出席率 × 0.7 + 打率 × 0.3</b>
+            出席者(⭕出席のみ、マネージャー除外)から優先度を計算:{" "}
+            <b>出席率×0.5 + 打率×0.2 + OPS×0.15 + 盗塁×0.15</b>
           </li>
           <li>守備配置: 投手 → 捕手 → 内野 → 外野 → 残りはDH/控え</li>
           <li>
-            投手制限フラグ ON の選手は <b>1試合最大3イニング</b>{" "}
-            まで。残りは別投手で継投
+            全投手 <b>1人あたり最大3イニング</b>。残りは別投手で継投
           </li>
           <li>
             <b>全員打ち</b>: 守備に入った人 + 控え 全員に打順を振る
