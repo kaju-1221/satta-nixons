@@ -5,6 +5,8 @@ import type { Game } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+type PositionChange = { position: string; start_inning: number | null };
+
 type LineupRow = {
   id: string;
   player_id: string;
@@ -13,12 +15,35 @@ type LineupRow = {
   innings_played: number | null;
   start_inning: number | null;
   end_inning: number | null;
+  position_changes: PositionChange[] | null;
+  // 旧データ用フォールバック
   second_position: string | null;
   second_start_inning: number | null;
   third_position: string | null;
   third_start_inning: number | null;
   pitcher_order: number | null;
 };
+
+/** position_changes があればそれを、無ければ旧 second_/third_ から組み立てる */
+function readChanges(r: LineupRow): PositionChange[] {
+  if (Array.isArray(r.position_changes) && r.position_changes.length > 0) {
+    return r.position_changes;
+  }
+  const legacy: PositionChange[] = [];
+  if (r.second_position) {
+    legacy.push({
+      position: r.second_position,
+      start_inning: r.second_start_inning,
+    });
+  }
+  if (r.third_position) {
+    legacy.push({
+      position: r.third_position,
+      start_inning: r.third_start_inning,
+    });
+  }
+  return legacy;
+}
 
 export default async function LineupSharePage({
   params,
@@ -116,32 +141,21 @@ export default async function LineupSharePage({
                       >
                         {r.position === "BENCH" ? "—" : r.position}
                       </span>
-                      {r.second_position && (
-                        <>
+                      {readChanges(r).map((c, i) => (
+                        <span key={i} className="whitespace-nowrap">
                           <span className="mx-0.5 text-zinc-400 text-[10px]">
                             →
                           </span>
-                          <span className="inline-block min-w-[24px] px-1 py-0.5 rounded text-center bg-amber-500 text-white font-extrabold text-[11px]">
-                            {r.second_position}
+                          <span
+                            className={`inline-block min-w-[24px] px-1 py-0.5 rounded text-center text-white font-extrabold text-[11px] ${i % 2 === 0 ? "bg-amber-500" : "bg-orange-600"}`}
+                          >
+                            {c.position === "BENCH" ? "控" : c.position}
                           </span>
                           <span className="text-[10px] text-zinc-500 ml-0.5">
-                            {r.second_start_inning ?? "—"}回〜
+                            {c.start_inning ?? "—"}回〜
                           </span>
-                        </>
-                      )}
-                      {r.third_position && (
-                        <>
-                          <span className="mx-0.5 text-zinc-400 text-[10px]">
-                            →
-                          </span>
-                          <span className="inline-block min-w-[24px] px-1 py-0.5 rounded text-center bg-orange-600 text-white font-extrabold text-[11px]">
-                            {r.third_position}
-                          </span>
-                          <span className="text-[10px] text-zinc-500 ml-0.5">
-                            {r.third_start_inning ?? "—"}回〜
-                          </span>
-                        </>
-                      )}
+                        </span>
+                      ))}
                     </td>
                   </tr>
                 ))}

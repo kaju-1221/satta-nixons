@@ -23,6 +23,12 @@ export const POSITIONS = [
 ] as const;
 export type Position = (typeof POSITIONS)[number] | "BENCH";
 
+/** 1回分の守備位置交代 (この回から position に切り替わる) */
+export type PositionChange = {
+  position: Position;
+  start_inning: number | null;
+};
+
 export type LineupRow = {
   player_id: string;
   player_name: string;
@@ -31,10 +37,7 @@ export type LineupRow = {
   innings_played: number; // 投手の場合のイニング数
   start_inning: number | null; // 出場開始イニング(null は出ていない)
   end_inning: number | null; // 退場イニング(null は試合終了まで)
-  second_position: Position | null; // 1回目の交代後守備位置
-  second_start_inning: number | null; // 1回目の交代イニング
-  third_position: Position | null; // 2回目の交代後守備位置
-  third_start_inning: number | null; // 2回目の交代イニング
+  position_changes: PositionChange[]; // 交代後の守備位置(可変長・何回でも)
   pitcher_order: number | null; // 投手登板順 (null は投手以外 or 自動)
 };
 
@@ -220,10 +223,7 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
       innings_played: ip,
       start_inning: pos === "BENCH" ? null : 1,
       end_inning: null,
-      second_position: null,
-      second_start_inning: null,
-      third_position: null,
-      third_start_inning: null,
+      position_changes: [],
       pitcher_order: rotationIdx >= 0 ? rotationIdx + 1 : null,
     };
     if (pos === "BENCH") benched.push({ ...baseRow, batting_order: null });

@@ -80,10 +80,7 @@ export async function autoGenerateLineup(formData: FormData) {
         innings_played: r.innings_played,
         start_inning: r.start_inning,
         end_inning: r.end_inning,
-        second_position: r.second_position,
-        second_start_inning: r.second_start_inning,
-        third_position: r.third_position,
-        third_start_inning: r.third_start_inning,
+        position_changes: r.position_changes,
         pitcher_order: r.pitcher_order,
       }))
     );
@@ -121,10 +118,7 @@ export async function saveLineup(formData: FormData) {
         innings_played: r.innings_played,
         start_inning: r.start_inning,
         end_inning: r.end_inning,
-        second_position: r.second_position,
-        second_start_inning: r.second_start_inning,
-        third_position: r.third_position,
-        third_start_inning: r.third_start_inning,
+        position_changes: r.position_changes,
         pitcher_order: r.pitcher_order,
       }))
     );

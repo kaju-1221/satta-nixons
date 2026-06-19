@@ -9,7 +9,7 @@ import LineupEditor from "@/components/LineupEditor";
 import ShareLinkButton from "@/components/ShareLinkButton";
 import { publicEnv } from "@/lib/env";
 import type { Game, Player } from "@/lib/types";
-import type { LineupRow, Position } from "@/lib/lineup-generator";
+import type { LineupRow, Position, PositionChange } from "@/lib/lineup-generator";
 
 export const dynamic = "force-dynamic";
 
@@ -22,12 +22,38 @@ type LineupDbRow = {
   innings_played: number | null;
   start_inning: number | null;
   end_inning: number | null;
+  position_changes: PositionChange[] | null;
+  // 旧データ(マイグレーション前に保存された行)用フォールバック
   second_position: string | null;
   second_start_inning: number | null;
   third_position: string | null;
   third_start_inning: number | null;
   pitcher_order: number | null;
 };
+
+/** position_changes があればそれを、無ければ旧 second_/third_ から組み立てる */
+function readPositionChanges(r: LineupDbRow): PositionChange[] {
+  if (Array.isArray(r.position_changes) && r.position_changes.length > 0) {
+    return r.position_changes.map((c) => ({
+      position: c.position,
+      start_inning: c.start_inning ?? null,
+    }));
+  }
+  const legacy: PositionChange[] = [];
+  if (r.second_position) {
+    legacy.push({
+      position: r.second_position as Position,
+      start_inning: r.second_start_inning,
+    });
+  }
+  if (r.third_position) {
+    legacy.push({
+      position: r.third_position as Position,
+      start_inning: r.third_start_inning,
+    });
+  }
+  return legacy;
+}
 
 export default async function LineupPage({
   params,
@@ -72,10 +98,7 @@ export default async function LineupPage({
     innings_played: r.innings_played ?? 0,
     start_inning: r.start_inning,
     end_inning: r.end_inning,
-    second_position: (r.second_position as Position | null) ?? null,
-    second_start_inning: r.second_start_inning,
-    third_position: (r.third_position as Position | null) ?? null,
-    third_start_inning: r.third_start_inning,
+    position_changes: readPositionChanges(r),
     pitcher_order: r.pitcher_order,
   }));
 

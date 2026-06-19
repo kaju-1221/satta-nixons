@@ -102,39 +102,52 @@ export default function LineupEditor({
     );
   }
 
-  function changeSecondPosition(
+  // 交代を1つ追加する(末尾)。開始回は直前の交代回 +2(無ければ4)を初期値にする。
+  function addPositionChange(playerId: string, pos: Position | "BENCH") {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.player_id !== playerId) return r;
+        const last = r.position_changes[r.position_changes.length - 1];
+        const defInning = Math.min(innings, (last?.start_inning ?? 2) + 2);
+        return {
+          ...r,
+          position_changes: [
+            ...r.position_changes,
+            { position: pos, start_inning: defInning },
+          ],
+        };
+      })
+    );
+  }
+
+  function updatePositionChange(
     playerId: string,
-    pos: Position | "BENCH" | "NONE"
+    index: number,
+    patch: Partial<{ position: Position; start_inning: number | null }>
   ) {
     setRows((prev) =>
       prev.map((r) =>
         r.player_id === playerId
           ? {
               ...r,
-              second_position: pos === "NONE" ? null : (pos as Position),
-              second_start_inning:
-                pos === "NONE" ? null : (r.second_start_inning ?? 4),
-              ...(pos === "NONE"
-                ? { third_position: null, third_start_inning: null }
-                : {}),
+              position_changes: r.position_changes.map((c, i) =>
+                i === index ? { ...c, ...patch } : c
+              ),
             }
           : r
       )
     );
   }
 
-  function changeThirdPosition(
-    playerId: string,
-    pos: Position | "BENCH" | "NONE"
-  ) {
+  function removePositionChange(playerId: string, index: number) {
     setRows((prev) =>
       prev.map((r) =>
         r.player_id === playerId
           ? {
               ...r,
-              third_position: pos === "NONE" ? null : (pos as Position),
-              third_start_inning:
-                pos === "NONE" ? null : (r.third_start_inning ?? 6),
+              position_changes: r.position_changes.filter(
+                (_, i) => i !== index
+              ),
             }
           : r
       )
@@ -143,12 +156,7 @@ export default function LineupEditor({
 
   function changeNumber(
     playerId: string,
-    key:
-      | "innings_played"
-      | "start_inning"
-      | "end_inning"
-      | "second_start_inning"
-      | "third_start_inning",
+    key: "innings_played" | "start_inning" | "end_inning",
     raw: string
   ) {
     const v = raw === "" ? null : Number(raw);
@@ -239,8 +247,9 @@ export default function LineupEditor({
                     innings={innings}
                     onMove={move}
                     onChangePosition={changePosition}
-                    onChangeSecondPosition={changeSecondPosition}
-                    onChangeThirdPosition={changeThirdPosition}
+                    onAddPositionChange={addPositionChange}
+                    onUpdatePositionChange={updatePositionChange}
+                    onRemovePositionChange={removePositionChange}
                     onChangeNumber={changeNumber}
                   />
                 ))}
@@ -431,22 +440,16 @@ type RowProps = {
   innings: number;
   onMove: (id: string, dir: -1 | 1) => void;
   onChangePosition: (id: string, pos: Position | "BENCH") => void;
-  onChangeSecondPosition: (
+  onAddPositionChange: (id: string, pos: Position | "BENCH") => void;
+  onUpdatePositionChange: (
     id: string,
-    pos: Position | "BENCH" | "NONE"
+    index: number,
+    patch: Partial<{ position: Position; start_inning: number | null }>
   ) => void;
-  onChangeThirdPosition: (
-    id: string,
-    pos: Position | "BENCH" | "NONE"
-  ) => void;
+  onRemovePositionChange: (id: string, index: number) => void;
   onChangeNumber: (
     id: string,
-    key:
-      | "innings_played"
-      | "start_inning"
-      | "end_inning"
-      | "second_start_inning"
-      | "third_start_inning",
+    key: "innings_played" | "start_inning" | "end_inning",
     raw: string
   ) => void;
 };
@@ -456,8 +459,9 @@ function SortableRow({
   innings,
   onMove,
   onChangePosition,
-  onChangeSecondPosition,
-  onChangeThirdPosition,
+  onAddPositionChange,
+  onUpdatePositionChange,
+  onRemovePositionChange,
   onChangeNumber,
 }: RowProps) {
   const {
@@ -516,79 +520,75 @@ function SortableRow({
           ))}
         </select>
       </td>
-      <td className="py-2 text-center">
-        <select
-          value={r.second_position ?? "NONE"}
-          onChange={(e) =>
-            onChangeSecondPosition(
-              r.player_id,
-              e.target.value as Position | "BENCH" | "NONE"
-            )
-          }
-          className="w-full rounded border-2 border-zinc-300 px-0.5 py-1 text-xs font-bold"
-        >
-          <option value="NONE">—</option>
-          {ALL_POSITIONS.map((p) => (
-            <option key={p} value={p}>
-              {p === "BENCH" ? "控" : p}
-            </option>
-          ))}
-        </select>
-        {r.second_position && (
-          <input
-            type="number"
-            min={1}
-            max={innings}
-            value={r.second_start_inning ?? ""}
-            onChange={(e) =>
-              onChangeNumber(
-                r.player_id,
-                "second_start_inning",
-                e.target.value
-              )
-            }
-            className="mt-0.5 w-full rounded border-2 border-zinc-300 px-0.5 py-0.5 text-center font-bold tabular-nums text-xs"
-            placeholder="回"
-          />
-        )}
-        {r.second_position && (
-          <>
-            <select
-              value={r.third_position ?? "NONE"}
-              onChange={(e) =>
-                onChangeThirdPosition(
-                  r.player_id,
-                  e.target.value as Position | "BENCH" | "NONE"
-                )
-              }
-              className="mt-1 w-full rounded border-2 border-zinc-300 px-0.5 py-0.5 text-xs font-bold"
+      <td className="py-2 align-top">
+        <div className="space-y-1">
+          {r.position_changes.map((c, i) => (
+            <div
+              key={i}
+              className="space-y-0.5 rounded bg-zinc-50 p-0.5"
             >
-              <option value="NONE">—</option>
-              {ALL_POSITIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p === "BENCH" ? "控" : p}
-                </option>
-              ))}
-            </select>
-            {r.third_position && (
+              <div className="flex items-center gap-0.5">
+                <select
+                  value={c.position}
+                  onChange={(e) =>
+                    onUpdatePositionChange(r.player_id, i, {
+                      position: e.target.value as Position,
+                    })
+                  }
+                  className="min-w-0 flex-1 rounded border-2 border-zinc-300 px-0.5 py-0.5 text-xs font-bold"
+                >
+                  {ALL_POSITIONS.map((p) => (
+                    <option key={p} value={p}>
+                      {p === "BENCH" ? "控" : p}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => onRemovePositionChange(r.player_id, i)}
+                  aria-label="この交代を削除"
+                  className="shrink-0 px-1 text-xs font-bold text-red-500 hover:text-red-700"
+                >
+                  ✕
+                </button>
+              </div>
               <input
                 type="number"
                 min={1}
                 max={innings}
-                value={r.third_start_inning ?? ""}
+                value={c.start_inning ?? ""}
                 onChange={(e) =>
-                  onChangeNumber(
-                    r.player_id,
-                    "third_start_inning",
-                    e.target.value
-                  )
+                  onUpdatePositionChange(r.player_id, i, {
+                    start_inning:
+                      e.target.value === "" ? null : Number(e.target.value),
+                  })
                 }
-                className="mt-0.5 w-full rounded border-2 border-zinc-300 px-0.5 py-0.5 text-center font-bold tabular-nums text-xs"
-                placeholder="回"
+                className="w-full rounded border-2 border-zinc-300 px-0.5 py-0.5 text-center font-bold tabular-nums text-xs"
+                placeholder="回〜"
               />
-            )}
-          </>
-        )}
+            </div>
+          ))}
+          {/* 入力するたびに次の追加欄が出る: 選ぶと末尾に1つ追加 */}
+          <select
+            value="NONE"
+            onChange={(e) => {
+              if (e.target.value !== "NONE") {
+                onAddPositionChange(
+                  r.player_id,
+                  e.target.value as Position | "BENCH"
+                );
+              }
+            }}
+            className="w-full rounded border-2 border-dashed border-zinc-300 px-0.5 py-0.5 text-xs font-bold text-zinc-500"
+          >
+            <option value="NONE">＋交代</option>
+            {ALL_POSITIONS.map((p) => (
+              <option key={p} value={p}>
+                {p === "BENCH" ? "控" : p}
+              </option>
+            ))}
+          </select>
+        </div>
       </td>
       <td className="py-2 text-center">
         <input
