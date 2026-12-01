@@ -20,8 +20,8 @@
 | **`/schedule/[id]` 試合詳細** | 試合情報・出欠登録(誰でも自分を選んで⭕❌🔺)・出席率集計・LINE貼り付け用告知文(出欠依頼/成績入力依頼) |
 | **`/lineup/[gameId]` オーダー作成** | 自動生成(出席率×成績で優先度・規定打席到達ボーナス・OPS総合) + 手動編集 + 投手登板表(順序変更可) + 全員打ち/9人打ち切替 + 共有リンクコピー |
 | **`/lineup/[gameId]/share` 共有ビュー** | 編集UIなし、LINE等で共有用 |
-| **`/stats/input/[gameId]` 成績入力** | 個人別フォーム(打者・投手タブ) + 入力済み一覧 + イニング別スコア + AIコメント生成(Gemini) |
-| **`/stats/ts/[gameId]` スカイツリーグに反映** | 打席ごとの結果(スコアブック型)・投手・試合情報(先攻後攻/献上点)・コメント5問を入力 → 「送る内容を確認」で4画面分の中身を確認 → ボタンでスカイツリーグの試合結果・打撃・投手・コメントに送信し、送信後に画面を開き直して反映を確認 |
+| **`/stats/input/[gameId]`** | 旧「成績入力」画面(廃止)。以前のリンクから来た人は `/stats/ts/[gameId]` に移動 |
+| **`/stats/ts/[gameId]` 成績入力(スカイツリーグに反映)** | ①打者成績(オーダーの打順に並び、名前をタップして打席ごとの結果と打点を入力・1人ずつ保存) ②投手成績(オーダーの登板順) ③スコア1〜9回・先攻後攻 ④献上点・コメント5問。当日の追加・削除・並べ替えに対応 → 「送る内容を確認」で4画面分の中身を確認 → ボタンでスカイツリーグの試合結果・打撃・投手・コメントに送信し、送信後に画面を開き直して反映を確認 |
 | **`/players` 選手管理** | 一括同期 + 顔写真 + 背番号 + 紹介文 + 守備位置(9ポジション) + 投手制限 |
 | **`/players/[id]/edit` 編集** | 個別編集 + 顔写真アップロード(Supabase Storage) |
 | **`/recruitments` 対戦募集** | 公式の対戦募集を日次取得・土曜開催を強調 |
@@ -138,18 +138,17 @@ app/
   page.tsx                ホーム
   schedule/               試合関連
   lineup/[gameId]/        オーダー
-  stats/input/[gameId]/   成績入力
+  stats/ts/[gameId]/      成績入力(スカイツリーグに反映)
+  stats/input/[gameId]/   旧URL → stats/ts へ移動
   players/                選手管理
   recruitments/           対戦募集
   notifications/          通知
   api/cron/               Vercel Cron
-  api/comment/            AIコメント生成API
 
 components/
   Header.tsx, HeaderNav.tsx
   GameForm, MonthCalendar, LineupEditor
-  PlayerStatsForm, PlayerStatsSection, StatsTable
-  CommentGenerator, InningsScoreEditor
+  TsScorebook
   PositionPicker, PlayerPhotoUploader
   RankingTabs, ShareLinkButton, CopyButton, CopyableField
 
@@ -158,7 +157,6 @@ lib/
   supabase/{server,client,admin}.ts
   scraper/{players,scoreof,standings,recruitments}.ts
   lineup-generator/index.ts
-  ai/generate-comment.ts
   actions/{games,attendances,lineups,players,stats,photo}.ts
 
 supabase/

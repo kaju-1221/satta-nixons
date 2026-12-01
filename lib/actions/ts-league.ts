@@ -13,7 +13,6 @@ import { tsListGames, tsLogin, tsOpenEditForm, tsSubmit } from "@/lib/ts-league/
 
 const paths = (gameId: string) => {
   revalidatePath(`/stats/ts/${gameId}`);
-  revalidatePath(`/stats/input/${gameId}`);
   revalidatePath(`/schedule/${gameId}`);
 };
 
@@ -38,9 +37,20 @@ export async function saveScorebook(gameId: string, payload: ScorebookPayload): 
     const b = payload.batters.find((x) => x.player_id === pid)?.data ?? null;
     const p = payload.pitchers.find((x) => x.player_id === pid)?.data ?? null;
     const raw: Record<string, unknown> = { ...(rawBy.get(pid) ?? {}) };
-    if (b) raw.ts = b; else delete raw.ts;
-    if (p) raw.ts_p = p; else delete raw.ts_p;
+    const hadBat = "ts" in raw, hadPit = "ts_p" in raw;
+    const touchBat = payload.batters.some((x) => x.player_id === pid);
+    const touchPit = payload.pitchers.some((x) => x.player_id === pid);
+    // 送られてきた側(打者 or 投手)だけを書きかえる。送られていない側は今のまま残す(ほかの人の入力を消さない)
+    if (touchBat) { if (b) raw.ts = b; else delete raw.ts; }
+    if (touchPit) { if (p) raw.ts_p = p; else delete raw.ts_p; }
     const rec: Record<string, unknown> = { game_id: gameId, player_id: pid, raw_form: raw };
+    // 外した選手は、前に入れた成績の合計も0に戻す(ホームページの成績表に残らないように)
+    if (touchBat && !b && hadBat) {
+      Object.assign(rec, { plate_appearances: 0, ab: 0, hits: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, runs: 0, bb: 0, so: 0, sb: 0, batting_detail: null, fielding_great: null });
+    }
+    if (touchPit && !p && hadPit) {
+      Object.assign(rec, { ip: 0, er: 0, runs_allowed: 0, pitcher_so: 0, pitcher_bb: 0, hbp_allowed: 0, pitcher_h: 0, hr_allowed: 0 });
+    }
     if (b) {
       const s = summarizeBatting(b.pas);
       Object.assign(rec, {

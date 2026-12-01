@@ -87,9 +87,9 @@ export function generateStatsRequestText({
   }
   lines.push("");
   lines.push("スカイツリーグへの転記期限が3日以内です。");
-  lines.push("各自、下記URLから成績入力をお願いします🙏");
+  lines.push("各自、下記URLを開いて自分の名前をタップし、成績入力をお願いします🙏");
   lines.push("");
-  if (siteUrl) lines.push(`${siteUrl}/stats/input/${game.id}`);
+  if (siteUrl) lines.push(`${siteUrl}/stats/ts/${game.id}`);
   lines.push("");
   lines.push("ご協力よろしくお願いします!");
   return lines.join("\n");

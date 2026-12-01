@@ -156,7 +156,7 @@ export function buildResultPart(f: TsForm, ctx: BuildCtx): BuiltPart {
     const opp = teamOpts.find((o) => o.value && o.value !== s.team)?.value ?? "";
     const currentFirst = f.fields.find((x) => x.name === "GameHomeTeamId")?.value;
     const ourFirst = meta.ourFirst ?? (currentFirst ? currentFirst === s.team : undefined);
-    if (ourFirst === undefined) errors.push("先攻・後攻が決まっていません(このページの「試合情報」で選んでください)");
+    if (ourFirst === undefined) errors.push("先攻・後攻が決まっていません(このページの「③ スコア」で選んでください)");
     const innList = ctx.innList;
     const paMax = Math.max(0, ...statsList.flatMap((st) => (st.raw_form?.ts?.pas ?? []).map((p) => p.inning)));
     const n = Math.min(9, meta.innings || Math.max(paMax, ...innList.map((i) => i.inning), 1));
@@ -164,7 +164,7 @@ export function buildResultPart(f: TsForm, ctx: BuildCtx): BuiltPart {
     const oppBy = (i: number) => innList.find((x) => x.inning === i)?.opp_score ?? 0;
     const ourTotal = Array.from({ length: n }, (_, i) => ourBy(i + 1)).reduce((a, b) => a + b, 0) + (meta.offeredOur ?? 0);
     const oppTotal = Array.from({ length: n }, (_, i) => oppBy(i + 1)).reduce((a, b) => a + b, 0) + (meta.offeredOpp ?? 0);
-    if (!innList.length) errors.push("イニング別スコアが入っていません(成績入力ページの③)");
+    if (!innList.length) errors.push("スコア(各回の得点)が入っていません(このページの「③ スコア」)");
     const first = ourFirst ? { team: s.team, by: ourBy, off: meta.offeredOur ?? 0, total: ourTotal } : { team: opp, by: oppBy, off: meta.offeredOpp ?? 0, total: oppTotal };
     const second = ourFirst ? { team: opp, by: oppBy, off: meta.offeredOpp ?? 0, total: oppTotal } : { team: s.team, by: ourBy, off: meta.offeredOur ?? 0, total: ourTotal };
     // スカイツリーグの欄名: 1行目(先攻)= GameHomeTeamId / GameAwayTeamScoreNo* / GameHomeTeamAllScore、2行目(後攻)= GameAwayTeamId / GameHomeTeamScoreNo* / GameAwayTeamAllScore
@@ -207,11 +207,16 @@ export function buildBattingPart(f: TsForm, ctx: BuildCtx): BuiltPart {
     const vals = commonValues(f);
     const errors: string[] = [], warnings: string[] = [];
     const memberOpts = f.fields.find((x) => x.name.startsWith("MemberScoreOfUserId"))?.options ?? [];
-    const order = (pid: string) => lineupList.find((l) => l.player_id === pid)?.batting_order ?? 999;
+    // 当日の打順(このページで並べ替え・追加・削除したもの)があればそれを使い、なければオーダーの打順
+    const batOrder = ctx.meta.batOrder;
+    const order = (pid: string) => batOrder?.length
+      ? (batOrder.indexOf(pid) >= 0 ? batOrder.indexOf(pid) + 1 : 999)
+      : lineupList.find((l) => l.player_id === pid)?.batting_order ?? 999;
     const batters = statsList
+      .filter((st) => !batOrder?.length || batOrder.includes(st.player_id))
       .filter((st) => (st.raw_form?.ts?.pas ?? []).some((p) => p.code) || (st.raw_form?.ts?.sub ?? 0) > 0)
       .sort((a, b) => order(a.player_id) - order(b.player_id));
-    if (!batters.length) errors.push("打席の結果がまだ入っていません(このページの「打席入力」)");
+    if (!batters.length) errors.push("打席の結果がまだ入っていません(このページの「① 打者成績」)");
     const prevRows = Math.max(0, ...f.fields.map((x) => Number((x.name.match(/^MemberScoreOfUserId\[(\d+)\]$/) || [])[1] || 0)));
     const total = Math.max(batters.length, prevRows);
     const pRows: string[][] = [];
@@ -266,11 +271,14 @@ export function buildPitchingPart(f: TsForm, ctx: BuildCtx): BuiltPart {
         const t = st.raw_form?.ts_p;
         const outs = t ? t.outs : ipToOuts(st.ip);
         const lo = lineupList.find((l) => l.player_id === st.player_id)?.pitcher_order ?? 99;
-        return { st, t, outs, order: t?.order ?? lo };
+        const po = ctx.meta.pitOrder;
+        const order = po?.length ? (po.indexOf(st.player_id) >= 0 ? po.indexOf(st.player_id) + 1 : 99) : t?.order ?? lo;
+        return { st, t, outs, order };
       })
+      .filter((x) => !ctx.meta.pitOrder?.length || ctx.meta.pitOrder.includes(x.st.player_id))
       .filter((x) => x.outs > 0 || (x.t && (x.t.runs || x.t.hits || x.t.bb)))
       .sort((a, b) => a.order - b.order);
-    if (!pitchers.length) errors.push("投手の成績がまだ入っていません(このページの「投手」)");
+    if (!pitchers.length) errors.push("投手の成績がまだ入っていません(このページの「② 投手成績」)");
     const prevRows = Math.max(0, ...f.fields.map((x) => Number((x.name.match(/^MemberScoreDfUserId\[(\d+)\]$/) || [])[1] || 0)));
     const total = Math.max(pitchers.length, prevRows);
     const pRows: string[][] = [];

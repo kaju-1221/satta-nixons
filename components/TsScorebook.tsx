@@ -23,7 +23,9 @@ import {
   sendToTsLeague,
   type SendResult,
 } from "@/lib/actions/ts-league";
+import { saveInningsScore } from "@/lib/actions/stats";
 import type { BuildResult, PartKey } from "@/lib/ts-league/build";
+import type { InningsScore } from "@/lib/types";
 
 type PlayerOpt = { id: string; name: string; pos: number; order: number | null };
 
@@ -32,49 +34,88 @@ type Props = {
   players: PlayerOpt[];
   initialBatters: Record<string, TsBatterData>;
   initialPitchers: Record<string, TsPitcherData>;
+  initialBatOrder: string[];
+  initialPitOrder: string[];
   meta: TsGameMeta;
-  defaultInnings: number;
+  innings: InningsScore[];
 };
+
+/** スコアの欄はスカイツリーグの試合結果画面と同じく9回まで */
+const SCORE_INNINGS = 9;
+const INNS = Array.from({ length: SCORE_INNINGS }, (_, i) => i + 1);
 
 const emptyBatter = (pos: number): TsBatterData => ({ pas: [], sub: 0, pos, runs: 0, sb: 0, cs: 0, err: 0, great: 0 });
 const emptyPitcher = (order: number): TsPitcherData => ({ order, outs: 0, er: 0, runs: 0, so: 0, bb: 0, hbp: 0, hits: 0, hr: 0, wp: 0, bk: 0, decision: "", complete: "" });
 
-export default function TsScorebook({ gameId, players, initialBatters, initialPitchers, meta, defaultInnings }: Props) {
+const BAT_EXTRA: { key: "runs" | "sb" | "cs" | "err" | "great"; label: string }[] = [
+  { key: "runs", label: "得点" },
+  { key: "sb", label: "盗塁" },
+  { key: "cs", label: "盗塁死" },
+  { key: "err", label: "失策" },
+  { key: "great", label: "美技" },
+];
+const PIT_FIELDS: { key: "runs" | "er" | "so" | "bb" | "hbp" | "hits" | "hr" | "wp" | "bk"; label: string }[] = [
+  { key: "runs", label: "失点" },
+  { key: "er", label: "自責点" },
+  { key: "so", label: "奪三振" },
+  { key: "bb", label: "与四球" },
+  { key: "hbp", label: "与死球" },
+  { key: "hits", label: "被安打" },
+  { key: "hr", label: "被本塁打" },
+  { key: "wp", label: "暴投" },
+  { key: "bk", label: "ボーク" },
+];
+
+const outsLabel = (outs: number) => `${Math.floor(outs / 3)}回${outs % 3 ? ` ${outs % 3}/3` : ""}`;
+
+export default function TsScorebook({ gameId, players, initialBatters, initialPitchers, initialBatOrder, initialPitOrder, meta, innings }: Props) {
   const router = useRouter();
   const byId = new Map(players.map((p) => [p.id, p]));
 
-  // ---------- 試合情報 ----------
-  const [ourFirst, setOurFirst] = useState<boolean | undefined>(meta.ourFirst);
-  const [innings, setInnings] = useState<number>(meta.innings || defaultInnings);
-  const [offOur, setOffOur] = useState<number>(meta.offeredOur ?? 0);
-  const [offOpp, setOffOpp] = useState<number>(meta.offeredOpp ?? 0);
-  const [comments, setComments] = useState<string[]>(() => Array.from({ length: 5 }, (_, i) => meta.comments?.[i] ?? ""));
-  const [metaMsg, setMetaMsg] = useState("");
-
-  // ---------- 打席 ----------
-  const initialOrder = Object.keys(initialBatters).length
-    ? Object.keys(initialBatters).sort((a, b) => (byId.get(a)?.order ?? 999) - (byId.get(b)?.order ?? 999))
-    : players.filter((p) => p.order != null).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((p) => p.id);
-  const [batOrder, setBatOrder] = useState<string[]>(initialOrder);
+  // ---------- ① 打者 ----------
+  const [batOrder, setBatOrder] = useState<string[]>(initialBatOrder);
   const [bat, setBat] = useState<Record<string, TsBatterData>>(() => {
     const m: Record<string, TsBatterData> = {};
-    for (const id of initialOrder) m[id] = initialBatters[id] ?? emptyBatter(byId.get(id)?.pos ?? 0);
+    for (const id of initialBatOrder) m[id] = initialBatters[id] ?? emptyBatter(byId.get(id)?.pos ?? 0);
     return m;
   });
+  const [batSaved, setBatSaved] = useState<Set<string>>(() => new Set(Object.keys(initialBatters)));
   const [second, setSecond] = useState<Record<string, boolean>>(() => {
     const m: Record<string, boolean> = {};
     for (const [id, d] of Object.entries(initialBatters)) for (const p of d.pas) if (p.seq === 1) m[`${id}:${p.inning}`] = true;
     return m;
   });
+  const [openBat, setOpenBat] = useState<string | null>(null);
 
-  // ---------- 投手 ----------
-  const pInit = Object.keys(initialPitchers).sort((a, b) => initialPitchers[a].order - initialPitchers[b].order);
-  const [pitOrder, setPitOrder] = useState<string[]>(pInit);
-  const [pit, setPit] = useState<Record<string, TsPitcherData>>(initialPitchers);
-  const [saveMsg, setSaveMsg] = useState("");
+  // ---------- ② 投手 ----------
+  const [pitOrder, setPitOrder] = useState<string[]>(initialPitOrder);
+  const [pit, setPit] = useState<Record<string, TsPitcherData>>(() => {
+    const m: Record<string, TsPitcherData> = {};
+    initialPitOrder.forEach((id, i) => { m[id] = initialPitchers[id] ?? emptyPitcher(i + 1); });
+    return m;
+  });
+  const [pitSaved, setPitSaved] = useState<Set<string>>(() => new Set(Object.keys(initialPitchers)));
+  const [openPit, setOpenPit] = useState<string | null>(null);
+
+  const [rowMsg, setRowMsg] = useState<Record<string, string>>({});
+  const [orderMsg, setOrderMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // ---------- 送信 ----------
+  // ---------- ③ スコア ----------
+  const paMax = Math.max(0, ...Object.values(initialBatters).flatMap((d) => d.pas.map((p) => p.inning)));
+  const [ourFirst, setOurFirst] = useState<boolean | undefined>(meta.ourFirst);
+  const [played, setPlayed] = useState<number>(Math.min(SCORE_INNINGS, meta.innings || Math.max(paMax, ...innings.map((i) => i.inning), 7)));
+  const [our, setOur] = useState<Record<number, number>>(() => Object.fromEntries(INNS.map((i) => [i, innings.find((x) => x.inning === i)?.our_score ?? 0])));
+  const [opp, setOpp] = useState<Record<number, number>>(() => Object.fromEntries(INNS.map((i) => [i, innings.find((x) => x.inning === i)?.opp_score ?? 0])));
+  const [scoreMsg, setScoreMsg] = useState("");
+
+  // ---------- ④ 試合情報 ----------
+  const [offOur, setOffOur] = useState<number>(meta.offeredOur ?? 0);
+  const [offOpp, setOffOpp] = useState<number>(meta.offeredOpp ?? 0);
+  const [comments, setComments] = useState<string[]>(() => Array.from({ length: 5 }, (_, i) => meta.comments?.[i] ?? ""));
+  const [metaMsg, setMetaMsg] = useState("");
+
+  // ---------- ⑤ 送信 ----------
   const [preview, setPreview] = useState<BuildResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [parts, setParts] = useState<Record<PartKey, boolean>>({ result: true, of: true, df: true, cmt: true });
@@ -92,46 +133,115 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   };
   const setB = (pid: string, patch: Partial<TsBatterData>) => setBat((prev) => ({ ...prev, [pid]: { ...prev[pid], ...patch } }));
   const setP = (pid: string, patch: Partial<TsPitcherData>) => setPit((prev) => ({ ...prev, [pid]: { ...prev[pid], ...patch } }));
+  const msg = (key: string, text: string) => setRowMsg((m) => ({ ...m, [key]: text }));
 
-  const addBatter = (pid: string) => {
-    if (!pid || batOrder.includes(pid)) return;
-    setBatOrder((o) => [...o, pid]);
-    setBat((prev) => ({ ...prev, [pid]: prev[pid] ?? emptyBatter(byId.get(pid)?.pos ?? 0) }));
-  };
-  const removeBatter = (pid: string) => {
-    if (!window.confirm(`${byId.get(pid)?.name ?? ""} さんを打撃成績から外しますか？`)) return;
-    setBatOrder((o) => o.filter((x) => x !== pid));
-  };
-  const moveBatter = (pid: string, dir: -1 | 1) => setBatOrder((o) => {
-    const i = o.indexOf(pid), j = i + dir;
-    if (i < 0 || j < 0 || j >= o.length) return o;
-    const c = [...o]; [c[i], c[j]] = [c[j], c[i]]; return c;
-  });
-  const addPitcher = (pid: string) => {
-    if (!pid || pitOrder.includes(pid)) return;
-    setPitOrder((o) => [...o, pid]);
-    setPit((prev) => ({ ...prev, [pid]: prev[pid] ?? emptyPitcher(pitOrder.length + 1) }));
-  };
-  const removePitcher = (pid: string) => setPitOrder((o) => o.filter((x) => x !== pid));
-
-  async function saveMeta() {
-    setMetaMsg("保存中…");
-    const r = await saveTsMeta(gameId, { ourFirst, innings, offeredOur: offOur, offeredOpp: offOpp, comments });
-    setMetaMsg(r.message);
+  /** 並び(打順・登板順)を保存する。当日の変更(追加・削除・入れ替え)を全員の画面とスカイツリーグに反映するため */
+  async function saveOrder(patch: Pick<TsGameMeta, "batOrder" | "pitOrder">) {
+    setOrderMsg("並びを保存中…");
+    const r = await saveTsMeta(gameId, patch);
+    setOrderMsg(r.ok ? "並びを保存しました" : r.message);
     setPreview(null);
   }
 
-  async function saveAll() {
-    setBusy(true); setSaveMsg("保存中…");
-    const batters = players
-      .filter((p) => bat[p.id] || initialBatters[p.id])
-      .map((p) => ({ player_id: p.id, data: batOrder.includes(p.id) ? bat[p.id] : null }));
-    const pitchers = players
-      .filter((p) => pit[p.id] || initialPitchers[p.id])
-      .map((p) => ({ player_id: p.id, data: pitOrder.includes(p.id) ? { ...pit[p.id], order: pitOrder.indexOf(p.id) + 1 } : null }));
-    const r = await saveScorebook(gameId, { batters, pitchers });
-    setSaveMsg(r.message); setBusy(false); setPreview(null);
-    router.refresh();
+  // ----- 打者の追加・削除・並べ替え -----
+  const addBatter = (pid: string) => {
+    if (!pid || batOrder.includes(pid)) return;
+    const next = [...batOrder, pid];
+    setBatOrder(next);
+    setBat((prev) => ({ ...prev, [pid]: prev[pid] ?? initialBatters[pid] ?? emptyBatter(byId.get(pid)?.pos ?? 0) }));
+    setOpenBat(pid);
+    void saveOrder({ batOrder: next });
+  };
+  const removeBatter = async (pid: string) => {
+    const name = byId.get(pid)?.name ?? "";
+    const had = batSaved.has(pid);
+    if (!window.confirm(`${name} さんを打者の一覧から外しますか？${had ? "\n入力済みの打撃成績も消えます。" : ""}`)) return;
+    const next = batOrder.filter((x) => x !== pid);
+    setBatOrder(next);
+    if (openBat === pid) setOpenBat(null);
+    if (had) {
+      await saveScorebook(gameId, { batters: [{ player_id: pid, data: null }], pitchers: [] });
+      setBatSaved((s) => { const c = new Set(s); c.delete(pid); return c; });
+      setBat((prev) => ({ ...prev, [pid]: emptyBatter(byId.get(pid)?.pos ?? 0) }));
+    }
+    await saveOrder({ batOrder: next });
+  };
+  const moveBatter = (pid: string, dir: -1 | 1) => {
+    const i = batOrder.indexOf(pid), j = i + dir;
+    if (i < 0 || j < 0 || j >= batOrder.length) return;
+    const next = [...batOrder]; [next[i], next[j]] = [next[j], next[i]];
+    setBatOrder(next);
+    void saveOrder({ batOrder: next });
+  };
+
+  // ----- 投手の追加・削除・並べ替え -----
+  const addPitcher = (pid: string) => {
+    if (!pid || pitOrder.includes(pid)) return;
+    const next = [...pitOrder, pid];
+    setPitOrder(next);
+    setPit((prev) => ({ ...prev, [pid]: prev[pid] ?? initialPitchers[pid] ?? emptyPitcher(next.length) }));
+    setOpenPit(pid);
+    void saveOrder({ pitOrder: next });
+  };
+  const removePitcher = async (pid: string) => {
+    const name = byId.get(pid)?.name ?? "";
+    const had = pitSaved.has(pid);
+    if (!window.confirm(`${name} さんを投手の一覧から外しますか？${had ? "\n入力済みの投手成績も消えます。" : ""}`)) return;
+    const next = pitOrder.filter((x) => x !== pid);
+    setPitOrder(next);
+    if (openPit === pid) setOpenPit(null);
+    if (had) {
+      await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: null }] });
+      setPitSaved((s) => { const c = new Set(s); c.delete(pid); return c; });
+      setPit((prev) => ({ ...prev, [pid]: emptyPitcher(next.length + 1) }));
+    }
+    await saveOrder({ pitOrder: next });
+  };
+  const movePitcher = (pid: string, dir: -1 | 1) => {
+    const i = pitOrder.indexOf(pid), j = i + dir;
+    if (i < 0 || j < 0 || j >= pitOrder.length) return;
+    const next = [...pitOrder]; [next[i], next[j]] = [next[j], next[i]];
+    setPitOrder(next);
+    void saveOrder({ pitOrder: next });
+  };
+
+  // ----- 1人分の保存(ほかの人の入力は書きかえない) -----
+  async function saveBatter(pid: string) {
+    setBusy(true); msg(`b:${pid}`, "保存中…");
+    const r = await saveScorebook(gameId, { batters: [{ player_id: pid, data: bat[pid] }], pitchers: [] });
+    msg(`b:${pid}`, r.ok ? "✅ 保存しました" : r.message);
+    if (r.ok) { setBatSaved((s) => new Set(s).add(pid)); setOpenBat(null); }
+    setBusy(false); setPreview(null);
+  }
+  async function savePitcher(pid: string) {
+    setBusy(true); msg(`p:${pid}`, "保存中…");
+    const r = await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: { ...pit[pid], order: pitOrder.indexOf(pid) + 1 } }] });
+    msg(`p:${pid}`, r.ok ? "✅ 保存しました" : r.message);
+    if (r.ok) { setPitSaved((s) => new Set(s).add(pid)); setOpenPit(null); }
+    setBusy(false); setPreview(null);
+  }
+
+  async function saveScore() {
+    setScoreMsg("保存中…");
+    const fd = new FormData();
+    fd.set("game_id", gameId);
+    fd.set("max_innings", String(SCORE_INNINGS));
+    // 「何回まで」より後ろの回は0として保存する(試合をしていない回の数字を残さない)
+    for (const i of INNS) {
+      fd.set(`our_inning_${i}`, String(i <= played ? our[i] ?? 0 : 0));
+      fd.set(`opp_inning_${i}`, String(i <= played ? opp[i] ?? 0 : 0));
+    }
+    await saveInningsScore(fd);
+    const r = await saveTsMeta(gameId, { ourFirst, innings: played });
+    setScoreMsg(r.ok ? `✅ ${new Date().toLocaleTimeString("ja-JP")} に保存しました` : r.message);
+    setPreview(null);
+  }
+
+  async function saveMeta() {
+    setMetaMsg("保存中…");
+    const r = await saveTsMeta(gameId, { offeredOur: offOur, offeredOpp: offOpp, comments });
+    setMetaMsg(r.message);
+    setPreview(null);
   }
 
   async function check() {
@@ -153,34 +263,286 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
     router.refresh();
   }
 
-  const inns = Array.from({ length: innings }, (_, i) => i + 1);
   const notInBat = players.filter((p) => !batOrder.includes(p.id));
   const notInPit = players.filter((p) => !pitOrder.includes(p.id));
-  const totalSum = batOrder.reduce((acc, id) => { const s = summarizeBatting(bat[id]?.pas ?? []); acc.h += s.hits; acc.rbi += s.rbi; acc.runs += bat[id]?.runs ?? 0; return acc; }, { h: 0, rbi: 0, runs: 0 });
-  const num = "w-11 rounded border-2 border-zinc-300 px-1 py-1 text-center text-sm font-bold tabular-nums";
-  const sel = "rounded border-2 border-zinc-300 px-1 py-1 text-xs font-bold";
+  const totalSum = batOrder.reduce((acc, id) => { const d = bat[id]; const s = summarizeBatting(d?.pas ?? []); acc.h += s.hits; acc.rbi += d?.rbiTotal ?? s.rbi; acc.runs += d?.runs ?? 0; return acc; }, { h: 0, rbi: 0, runs: 0 });
+  const ourTotal = INNS.slice(0, played).reduce((a, i) => a + (our[i] || 0), 0);
+  const oppTotal = INNS.slice(0, played).reduce((a, i) => a + (opp[i] || 0), 0);
+  const num = "w-14 rounded border-2 border-zinc-300 px-1 py-1.5 text-center text-base font-bold tabular-nums";
+  const sel = "rounded border-2 border-zinc-300 px-1 py-1.5 text-sm font-bold bg-white";
+  const nameBtn = "flex-1 min-w-0 text-left rounded-lg px-3 py-2 border-2 font-extrabold text-base";
+  const smallBtn = "w-8 h-8 text-sm border-2 rounded font-bold";
 
   return (
     <div className="space-y-8">
-      {/* ① 試合情報 */}
-      <section className="pawapro-panel p-4 space-y-4">
-        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">① 試合情報</h2>
+      {/* ① 打者成績 */}
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">① 打者成績(打順どおり)</h2>
+        <p className="text-sm text-zinc-600">自分の名前をタップすると入力欄が開きます。各回の打席の結果と、その打席の<b>打点</b>を選んで「保存」を押してください。打数・安打は自動で数えます。</p>
+        {batOrder.length === 0 && <p className="text-sm font-bold text-amber-700">オーダーがまだ作られていません。下の「＋ 打者を追加」から入れるか、先にオーダーを作ってください。</p>}
+        <ol className="space-y-2">
+          {batOrder.map((pid, idx) => {
+            const d = bat[pid]; const p = byId.get(pid); if (!d || !p) return null;
+            const s = summarizeBatting(d.pas);
+            const rbi = d.rbiTotal ?? s.rbi;
+            const open = openBat === pid;
+            return (
+              <li key={pid} className={`rounded-lg border-2 ${open ? "border-[var(--pawapro-navy)] bg-white" : "border-zinc-200 bg-white/70"}`}>
+                <div className="flex items-center gap-2 p-2">
+                  <span className="font-display text-2xl text-[var(--pawapro-navy)] w-7 text-center shrink-0">{idx + 1}</span>
+                  <button type="button" onClick={() => setOpenBat(open ? null : pid)} aria-expanded={open}
+                    className={`${nameBtn} ${open ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300 hover:bg-zinc-50"}`}>
+                    <span className="block truncate">{p.name}<span className="ml-2 text-xs font-bold opacity-70">{TS_POSITION_LABEL[d.pos] ?? ""}{d.sub ? `・${TS_SUB_LABEL[d.sub]}` : ""}</span></span>
+                    <span className="block text-xs font-bold opacity-80">
+                      {s.pa ? `${s.ab}打数 ${s.hits}安打 ${rbi}打点` : batSaved.has(pid) ? "打席なし" : "未入力(タップして入力)"}
+                      {batSaved.has(pid) ? " ✅" : ""}
+                    </span>
+                  </button>
+                  <div className="flex flex-col sm:flex-row gap-1 shrink-0">
+                    <button type="button" onClick={() => moveBatter(pid, -1)} className={`${smallBtn} border-zinc-300`} aria-label={`${p.name} を1つ上へ`}>▲</button>
+                    <button type="button" onClick={() => moveBatter(pid, 1)} className={`${smallBtn} border-zinc-300`} aria-label={`${p.name} を1つ下へ`}>▼</button>
+                  </div>
+                  <button type="button" onClick={() => removeBatter(pid)} className={`${smallBtn} border-red-300 text-red-600 shrink-0`} aria-label={`${p.name} を外す`}>✕</button>
+                </div>
+                {rowMsg[`b:${pid}`] && !open && <p className="px-3 pb-2 text-xs font-bold text-zinc-600">{rowMsg[`b:${pid}`]}</p>}
+                {open && (
+                  <div className="border-t-2 border-zinc-100 p-3 space-y-3">
+                    <div className="flex flex-wrap gap-3">
+                      <label className="text-sm font-bold text-zinc-700">出場
+                        <select value={d.sub} onChange={(e) => setB(pid, { sub: Number(e.target.value) })} className={`${sel} ml-1`}>
+                          {Object.entries(TS_SUB_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-sm font-bold text-zinc-700">守備
+                        <select value={d.pos} onChange={(e) => setB(pid, { pos: Number(e.target.value) })} className={`${sel} ml-1`}>
+                          {Object.entries(TS_POSITION_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <table className="text-sm">
+                      <thead>
+                        <tr className="text-xs text-zinc-500">
+                          <th className="text-left pr-2 py-1">回</th>
+                          <th className="text-left pr-2">打席の結果</th>
+                          <th className="text-left">打点</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {INNS.map((inn) => {
+                          const cells: (0 | 1)[] = second[`${pid}:${inn}`] ? [0, 1] : [0];
+                          return cells.map((seq) => {
+                            const pa = d.pas.find((x) => x.inning === inn && x.seq === seq);
+                            return (
+                              <tr key={`${inn}-${seq}`} className={seq ? "" : "border-t border-zinc-100"}>
+                                <td className="pr-2 py-1 font-bold whitespace-nowrap text-zinc-700">{seq ? "" : `${inn}回`}</td>
+                                <td className="pr-2 py-1">
+                                  <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の結果`} value={pa?.code ?? 0}
+                                    onChange={(e) => setPa(pid, inn, seq, { code: Number(e.target.value) })}
+                                    className={`${sel} w-[120px] ${pa?.code ? "bg-amber-50" : ""}`}>
+                                    <option value={0}>{seq ? "2打席目 -" : "-"}</option>
+                                    {TS_RESULT_GROUPS.map((g) => (
+                                      <optgroup key={g.label} label={g.label}>
+                                        {g.codes.map((c) => <option key={c} value={c}>{TS_RESULT_LABELS[c]}</option>)}
+                                      </optgroup>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="py-1 whitespace-nowrap">
+                                  {pa?.code ? (
+                                    <label className="inline-flex items-center gap-1 rounded border-2 border-zinc-300 pl-2 bg-white">
+                                      <span className="text-xs font-extrabold text-[var(--pawapro-navy)]">打点</span>
+                                      <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の打点`} value={pa.rbi}
+                                        onChange={(e) => setPa(pid, inn, seq, { rbi: Number(e.target.value) })} className="py-1.5 pr-1 text-sm font-bold bg-transparent">
+                                        {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}点</option>)}
+                                      </select>
+                                    </label>
+                                  ) : null}
+                                  {!seq && !second[`${pid}:${inn}`] && pa?.code ? (
+                                    <button type="button" onClick={() => setSecond((m) => ({ ...m, [`${pid}:${inn}`]: true }))} className="ml-2 text-xs text-zinc-500 underline">＋同じ回の2打席目</button>
+                                  ) : null}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        })}
+                      </tbody>
+                    </table>
+                    <div className="flex flex-wrap gap-3">
+                      {BAT_EXTRA.map(({ key, label }) => (
+                        <label key={key} className="text-sm font-bold text-zinc-700 flex flex-col">
+                          {label}
+                          <input type="number" min={0} inputMode="numeric" value={d[key]} onChange={(e) => setB(pid, { [key]: Number(e.target.value) || 0 })} className={num} />
+                        </label>
+                      ))}
+                      <label className="text-sm font-bold text-zinc-700 flex flex-col">
+                        打点の合計
+                        <input type="number" min={0} inputMode="numeric" value={rbi}
+                          onChange={(e) => setB(pid, { rbiTotal: e.target.value === "" ? undefined : Number(e.target.value) || 0 })}
+                          className={`${num} ${d.rbiTotal != null && d.rbiTotal !== s.rbi ? "bg-amber-50" : ""}`} title="打席ごとの打点の合計と違うときだけ変えてください" />
+                      </label>
+                    </div>
+                    <p className="text-sm font-bold text-zinc-700">この試合：{s.ab}打数 {s.hits}安打 {rbi}打点</p>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <button type="button" onClick={() => saveBatter(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">💾 {p.name} の成績を保存</button>
+                      <button type="button" onClick={() => setOpenBat(null)} className="text-sm underline text-zinc-600">閉じる</button>
+                      {rowMsg[`b:${pid}`] && <span className="text-sm font-bold text-zinc-700">{rowMsg[`b:${pid}`]}</span>}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select value="" onChange={(e) => addBatter(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="打者を追加">
+            <option value="">＋ 打者を追加(スタメン変更・代打・代走・助っ人など)</option>
+            {notInBat.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <span className="text-xs text-zinc-500">チーム合計：安打{totalSum.h}・打点{totalSum.rbi}・得点{totalSum.runs}</span>
+        </div>
+        <p className="text-xs text-zinc-500">欠席の人は ✕ で外し、急に入った人は「＋ 打者を追加」で入れて ▲▼ で打順の位置に動かしてください。並びはすぐ保存され、スカイツリーグにもこの順で送ります。</p>
+      </section>
+
+      {/* ② 投手成績 */}
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">② 投手成績(登板順)</h2>
+        <p className="text-sm text-zinc-600">オーダーで決めた登板順に並んでいます。投げた人は名前をタップして入力し「保存」を押してください。</p>
+        {pitOrder.length === 0 && <p className="text-sm font-bold text-amber-700">オーダーで投手が決まっていません。下の「＋ 投手を追加」から入れてください。</p>}
+        <ol className="space-y-2">
+          {pitOrder.map((pid, idx) => {
+            const d = pit[pid]; const p = byId.get(pid); if (!d || !p) return null;
+            const open = openPit === pid;
+            return (
+              <li key={pid} className={`rounded-lg border-2 ${open ? "border-[var(--pawapro-navy)] bg-white" : "border-zinc-200 bg-white/70"}`}>
+                <div className="flex items-center gap-2 p-2">
+                  <span className="font-display text-2xl text-[var(--pawapro-navy)] w-7 text-center shrink-0">{idx + 1}</span>
+                  <button type="button" onClick={() => setOpenPit(open ? null : pid)} aria-expanded={open}
+                    className={`${nameBtn} ${open ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300 hover:bg-zinc-50"}`}>
+                    <span className="block truncate">{p.name}</span>
+                    <span className="block text-xs font-bold opacity-80">
+                      {pitSaved.has(pid) || d.outs ? `${outsLabel(d.outs)} 失点${d.runs} 自責${d.er} 奪三振${d.so}${d.decision ? ` ${d.decision}` : ""}` : "未入力(タップして入力)"}
+                      {pitSaved.has(pid) ? " ✅" : ""}
+                    </span>
+                  </button>
+                  <div className="flex flex-col sm:flex-row gap-1 shrink-0">
+                    <button type="button" onClick={() => movePitcher(pid, -1)} className={`${smallBtn} border-zinc-300`} aria-label={`${p.name} を1つ上へ`}>▲</button>
+                    <button type="button" onClick={() => movePitcher(pid, 1)} className={`${smallBtn} border-zinc-300`} aria-label={`${p.name} を1つ下へ`}>▼</button>
+                  </div>
+                  <button type="button" onClick={() => removePitcher(pid)} className={`${smallBtn} border-red-300 text-red-600 shrink-0`} aria-label={`${p.name} を外す`}>✕</button>
+                </div>
+                {rowMsg[`p:${pid}`] && !open && <p className="px-3 pb-2 text-xs font-bold text-zinc-600">{rowMsg[`p:${pid}`]}</p>}
+                {open && (
+                  <div className="border-t-2 border-zinc-100 p-3 space-y-3">
+                    <div className="flex flex-wrap gap-3 items-end">
+                      <label className="text-sm font-bold text-zinc-700 flex flex-col">
+                        投球回
+                        <span className="flex items-center gap-1">
+                          <input type="number" min={0} max={9} inputMode="numeric" value={Math.floor(d.outs / 3)}
+                            onChange={(e) => setP(pid, { outs: (Number(e.target.value) || 0) * 3 + (d.outs % 3) })} className={num} />
+                          <select value={d.outs % 3} aria-label="投球回の端数" onChange={(e) => setP(pid, { outs: Math.floor(d.outs / 3) * 3 + Number(e.target.value) })} className={sel}>
+                            <option value={0}>回</option><option value={1}>回 1/3</option><option value={2}>回 2/3</option>
+                          </select>
+                        </span>
+                      </label>
+                      {PIT_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="text-sm font-bold text-zinc-700 flex flex-col">
+                          {label}
+                          <input type="number" min={0} inputMode="numeric" value={d[key]} onChange={(e) => setP(pid, { [key]: Number(e.target.value) || 0 })} className={num} />
+                        </label>
+                      ))}
+                      <label className="text-sm font-bold text-zinc-700 flex flex-col">
+                        勝敗
+                        <select value={d.decision} onChange={(e) => setP(pid, { decision: e.target.value as TsPitcherData["decision"] })} className={sel}>
+                          {["", "勝ち", "負け", "セーブ"].map((v) => <option key={v} value={v}>{v || "-"}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-sm font-bold text-zinc-700 flex flex-col">
+                        完投
+                        <select value={d.complete} onChange={(e) => setP(pid, { complete: e.target.value as TsPitcherData["complete"] })} className={sel}>
+                          {["", "完投勝利", "無四球完投", "完全試合"].map((v) => <option key={v} value={v}>{v || "-"}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <button type="button" onClick={() => savePitcher(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">💾 {p.name} の投手成績を保存</button>
+                      <button type="button" onClick={() => setOpenPit(null)} className="text-sm underline text-zinc-600">閉じる</button>
+                      {rowMsg[`p:${pid}`] && <span className="text-sm font-bold text-zinc-700">{rowMsg[`p:${pid}`]}</span>}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <select value="" onChange={(e) => addPitcher(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="投手を追加">
+          <option value="">＋ 投手を追加(登板順の最後に入ります)</option>
+          {notInPit.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {orderMsg && <p className="text-xs font-bold text-zinc-600">{orderMsg}</p>}
+      </section>
+
+      {/* ③ スコア(9回まで) */}
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">③ スコア(1〜9回)</h2>
+        <p className="text-sm text-zinc-600">1〜9回の得点を入れて保存してください。スカイツリーグの「試合結果」の1〜9回の欄にそのまま入ります(「何回まで行ったか」より後ろの回は空欄で送ります)。</p>
         <div className="flex flex-wrap gap-4 items-end">
           <fieldset>
             <legend className="text-sm font-bold text-zinc-700">先攻・後攻</legend>
             <div className="flex gap-2 mt-1">
               {[true, false].map((v) => (
                 <button key={String(v)} type="button" onClick={() => setOurFirst(v)}
-                  className={`px-3 py-1.5 rounded-lg border-2 font-extrabold text-sm ${ourFirst === v ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300"}`}>
+                  className={`px-3 py-1.5 rounded-lg border-2 font-extrabold text-sm ${ourFirst === v ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300 bg-white"}`}>
                   Satta {v ? "先攻" : "後攻"}
                 </button>
               ))}
             </div>
           </fieldset>
-          <label className="block">
-            <span className="text-sm font-bold text-zinc-700">イニング数</span>
-            <input type="number" min={1} max={9} value={innings} onChange={(e) => setInnings(Math.max(1, Math.min(9, Number(e.target.value) || 1)))} className={`${num} block mt-1`} />
+          <label className="text-sm font-bold text-zinc-700">
+            何回まで行ったか
+            <select value={played} onChange={(e) => setPlayed(Number(e.target.value))} className={`${sel} ml-1`}>
+              {INNS.map((i) => <option key={i} value={i}>{i}回まで</option>)}
+            </select>
           </label>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="text-base">
+            <thead>
+              <tr>
+                <th className="px-2 py-1 text-left text-sm">回</th>
+                {INNS.map((i) => <th key={i} className={`px-1 py-1 text-center text-sm font-bold ${i > played ? "text-zinc-300" : ""}`}>{i}</th>)}
+                <th className="px-3 py-1 text-center text-sm font-extrabold">計</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(ourFirst === false
+                ? ([{ side: "opp", label: "相手", state: opp, set: setOpp, total: oppTotal }, { side: "our", label: "Satta", state: our, set: setOur, total: ourTotal }] as const)
+                : ([{ side: "our", label: "Satta", state: our, set: setOur, total: ourTotal }, { side: "opp", label: "相手", state: opp, set: setOpp, total: oppTotal }] as const)
+              ).map(({ side, label, state, set, total }) => (
+                <tr key={side} className="border-t border-zinc-200">
+                  <td className="px-2 py-1 font-extrabold whitespace-nowrap">{label}</td>
+                  {INNS.map((i) => (
+                    <td key={i} className="px-0.5 py-1">
+                      <input type="number" min={0} inputMode="numeric" value={state[i] ?? 0} aria-label={`${label} ${i}回の得点`}
+                        onChange={(e) => { set((p) => ({ ...p, [i]: Number(e.target.value) || 0 })); if (i > played) setPlayed(i); }}
+                        className={`w-11 text-center rounded border-2 border-zinc-300 px-0.5 py-1 font-bold tabular-nums ${i > played ? "opacity-50" : ""}`} />
+                    </td>
+                  ))}
+                  <td className="px-3 py-1 text-center bignum text-2xl">{total}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button type="button" onClick={saveScore} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg">💾 スコアを保存</button>
+          {scoreMsg && <span className="text-sm font-bold text-zinc-700">{scoreMsg}</span>}
+        </div>
+      </section>
+
+      {/* ④ 試合情報 */}
+      <section className="pawapro-panel p-4 space-y-4">
+        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">④ 試合情報(献上点・コメント)</h2>
+        <div className="flex flex-wrap gap-4 items-end">
           <label className="block">
             <span className="text-sm font-bold text-zinc-700">献上点(Satta)</span>
             <input type="number" min={0} value={offOur} onChange={(e) => setOffOur(Number(e.target.value) || 0)} className={`${num} block mt-1`} />
@@ -190,7 +552,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
             <input type="number" min={0} value={offOpp} onChange={(e) => setOffOpp(Number(e.target.value) || 0)} className={`${num} block mt-1`} />
           </label>
         </div>
-        <p className="text-xs text-zinc-500">献上点は、助っ人制度で相手チームに渡す点(1名3点)。イニング別の得点は成績入力ページの③で入れたものを使います。</p>
+        <p className="text-xs text-zinc-500">献上点は、助っ人制度で相手チームに渡す点(1名3点)。</p>
         <div className="space-y-3">
           <h3 className="text-sm font-extrabold text-zinc-700">試合コメント(5問・各{TS_COMMENT_MIN}以上。改行は2と数えます)</h3>
           {TS_COMMENT_QUESTIONS.map((q, i) => (
@@ -210,169 +572,10 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
         </div>
       </section>
 
-      {/* ② 打席入力 */}
-      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
-        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">② 打席入力(スコアブック)</h2>
-        <p className="text-xs text-zinc-500">各回のマスで打席の結果を選び、右の小さな欄に打点を入れます。同じ回に2打席目があるときは「＋」。打数・安打などは自動で計算します。</p>
-        <div className="overflow-x-auto">
-          <table className="text-sm border-collapse min-w-max">
-            <thead>
-              <tr className="text-xs text-zinc-600 border-b-2 border-zinc-200">
-                <th className="sticky left-0 bg-white py-2 px-1 text-left z-10">打順・選手</th>
-                <th className="px-1">交代</th>
-                <th className="px-1">守備</th>
-                {inns.map((i) => <th key={i} className="px-1">{i}回</th>)}
-                <th className="px-1">打点計</th><th className="px-1">得点</th><th className="px-1">盗塁</th><th className="px-1">盗塁死</th><th className="px-1">失策</th><th className="px-1">美技</th>
-                <th className="px-1">打数-安打-打点</th>
-              </tr>
-            </thead>
-            <tbody>
-              {batOrder.map((pid, idx) => {
-                const d = bat[pid]; const p = byId.get(pid); if (!d || !p) return null;
-                const s = summarizeBatting(d.pas);
-                return (
-                  <tr key={pid} className="border-b border-zinc-100 align-top">
-                    <td className="sticky left-0 bg-white py-1 px-1 z-10 min-w-[120px]">
-                      <div className="flex items-center gap-1">
-                        <span className="font-display text-lg text-[var(--pawapro-navy)] w-6 text-center">{idx + 1}</span>
-                        <span className="font-bold truncate max-w-[80px]">{p.name}</span>
-                      </div>
-                      <div className="flex gap-0.5 mt-0.5">
-                        <button type="button" onClick={() => moveBatter(pid, -1)} className="px-1 text-xs border rounded" aria-label="上へ">▲</button>
-                        <button type="button" onClick={() => moveBatter(pid, 1)} className="px-1 text-xs border rounded" aria-label="下へ">▼</button>
-                        <button type="button" onClick={() => removeBatter(pid)} className="px-1 text-xs border border-red-300 text-red-600 rounded" aria-label={`${p.name} を外す`}>✕</button>
-                      </div>
-                    </td>
-                    <td className="px-1 py-1">
-                      <select value={d.sub} onChange={(e) => setB(pid, { sub: Number(e.target.value) })} className={sel}>
-                        {Object.entries(TS_SUB_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-1 py-1">
-                      <select value={d.pos} onChange={(e) => setB(pid, { pos: Number(e.target.value) })} className={sel}>
-                        {Object.entries(TS_POSITION_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                      </select>
-                    </td>
-                    {inns.map((inn) => {
-                      const cells: (0 | 1)[] = second[`${pid}:${inn}`] ? [0, 1] : [0];
-                      return (
-                        <td key={inn} className="px-1 py-1">
-                          {cells.map((seq) => {
-                            const pa = d.pas.find((x) => x.inning === inn && x.seq === seq);
-                            return (
-                              <div key={seq} className="flex items-center gap-0.5 mb-0.5">
-                                <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目`} value={pa?.code ?? 0}
-                                  onChange={(e) => setPa(pid, inn, seq, { code: Number(e.target.value) })}
-                                  className={`${sel} w-[74px] ${pa?.code ? "bg-amber-50" : ""}`}>
-                                  <option value={0}>-</option>
-                                  {TS_RESULT_GROUPS.map((g) => (
-                                    <optgroup key={g.label} label={g.label}>
-                                      {g.codes.map((c) => <option key={c} value={c}>{TS_RESULT_LABELS[c]}</option>)}
-                                    </optgroup>
-                                  ))}
-                                </select>
-                                {pa?.code ? (
-                                  <select aria-label="打点" value={pa.rbi} onChange={(e) => setPa(pid, inn, seq, { rbi: Number(e.target.value) })} className={`${sel} w-9`}>
-                                    {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
-                                  </select>
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                          {!second[`${pid}:${inn}`] && d.pas.some((x) => x.inning === inn) && (
-                            <button type="button" onClick={() => setSecond((m) => ({ ...m, [`${pid}:${inn}`]: true }))} className="text-[10px] text-zinc-500 underline">＋2打席目</button>
-                          )}
-                        </td>
-                      );
-                    })}
-                    <td className="px-1 py-1">
-                      <input type="number" min={0} value={d.rbiTotal ?? s.rbi} aria-label={`${p.name} 打点の合計`}
-                        onChange={(e) => setB(pid, { rbiTotal: e.target.value === "" ? undefined : Number(e.target.value) || 0 })}
-                        className={`${num} ${d.rbiTotal != null && d.rbiTotal !== s.rbi ? "bg-amber-50" : ""}`} title="打席ごとの打点の合計と違うときだけ変えてください" />
-                    </td>
-                    {(["runs", "sb", "cs", "err", "great"] as const).map((k) => (
-                      <td key={k} className="px-1 py-1">
-                        <input type="number" min={0} value={d[k]} onChange={(e) => setB(pid, { [k]: Number(e.target.value) || 0 })} className={num} aria-label={`${p.name} ${k}`} />
-                      </td>
-                    ))}
-                    <td className="px-1 py-1 text-center font-bold tabular-nums">{s.ab}-{s.hits}-{d.rbiTotal ?? s.rbi}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <select value="" onChange={(e) => addBatter(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-1.5 text-sm font-bold" aria-label="打者を追加">
-            <option value="">＋ 打者を追加(代打・代走・助っ人など)</option>
-            {notInBat.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <span className="text-xs text-zinc-500">チーム合計：安打{totalSum.h}・打点{totalSum.rbi}・得点{totalSum.runs}</span>
-        </div>
-      </section>
-
-      {/* ③ 投手 */}
-      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
-        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">③ 投手</h2>
-        <div className="overflow-x-auto">
-          <table className="text-sm border-collapse min-w-max">
-            <thead>
-              <tr className="text-xs text-zinc-600 border-b-2 border-zinc-200">
-                <th className="text-left px-1 py-2">登板順・投手</th><th className="px-1">投球回</th><th className="px-1">失点</th><th className="px-1">自責</th>
-                <th className="px-1">三振</th><th className="px-1">四球</th><th className="px-1">死球</th><th className="px-1">被安打</th><th className="px-1">被本塁打</th>
-                <th className="px-1">暴投</th><th className="px-1">ボーク</th><th className="px-1">勝敗</th><th className="px-1">完投</th><th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {pitOrder.map((pid, idx) => {
-                const d = pit[pid]; const p = byId.get(pid); if (!d || !p) return null;
-                return (
-                  <tr key={pid} className="border-b border-zinc-100">
-                    <td className="px-1 py-1 font-bold whitespace-nowrap">{idx + 1}. {p.name}</td>
-                    <td className="px-1 py-1 whitespace-nowrap">
-                      <input type="number" min={0} max={9} value={Math.floor(d.outs / 3)} aria-label="回"
-                        onChange={(e) => setP(pid, { outs: (Number(e.target.value) || 0) * 3 + (d.outs % 3) })} className={num} />
-                      <select value={d.outs % 3} aria-label="アウト" onChange={(e) => setP(pid, { outs: Math.floor(d.outs / 3) * 3 + Number(e.target.value) })} className={`${sel} ml-0.5`}>
-                        <option value={0}>回</option><option value={1}>1/3</option><option value={2}>2/3</option>
-                      </select>
-                    </td>
-                    {(["runs", "er", "so", "bb", "hbp", "hits", "hr", "wp", "bk"] as const).map((k) => (
-                      <td key={k} className="px-1 py-1">
-                        <input type="number" min={0} value={d[k]} onChange={(e) => setP(pid, { [k]: Number(e.target.value) || 0 })} className={num} aria-label={`${p.name} ${k}`} />
-                      </td>
-                    ))}
-                    <td className="px-1 py-1">
-                      <select value={d.decision} onChange={(e) => setP(pid, { decision: e.target.value as TsPitcherData["decision"] })} className={sel}>
-                        {["", "勝ち", "負け", "セーブ"].map((v) => <option key={v} value={v}>{v || "-"}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-1 py-1">
-                      <select value={d.complete} onChange={(e) => setP(pid, { complete: e.target.value as TsPitcherData["complete"] })} className={sel}>
-                        {["", "完投勝利", "無四球完投", "完全試合"].map((v) => <option key={v} value={v}>{v || "-"}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-1"><button type="button" onClick={() => removePitcher(pid)} className="px-1 text-xs border border-red-300 text-red-600 rounded" aria-label={`${p.name} を外す`}>✕</button></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <select value="" onChange={(e) => addPitcher(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-1.5 text-sm font-bold" aria-label="投手を追加">
-          <option value="">＋ 投手を追加(登板順に)</option>
-          {notInPit.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </section>
-
-      <div className="flex items-center justify-end gap-3 flex-wrap">
-        {saveMsg && <span className="text-sm font-bold text-zinc-700">{saveMsg}</span>}
-        <button type="button" onClick={saveAll} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg disabled:opacity-50">💾 打席と投手を保存</button>
-      </div>
-
-      {/* ④ 送信 */}
+      {/* ⑤ 送信 */}
       <section className="pawapro-panel p-4 space-y-3">
-        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">④ スカイツリーグに送る</h2>
-        <p className="text-sm text-zinc-600">保存してから「送る内容を確認」を押すと、スカイツリーグの編集画面と同じ形で中身を確認できます(この時点ではスカイツリーグは変わりません)。</p>
+        <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">⑤ スカイツリーグに送る</h2>
+        <p className="text-sm text-zinc-600">全員の入力とスコア・試合情報を保存してから「送る内容を確認」を押すと、スカイツリーグの編集画面と同じ形で中身を確認できます(この時点ではスカイツリーグは変わりません)。</p>
         <button type="button" onClick={check} disabled={checking} className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-5 py-2 rounded-lg disabled:opacity-50">
           {checking ? "スカイツリーグを確認中…(10〜20秒)" : "🔍 送る内容を確認"}
         </button>

@@ -4,9 +4,17 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import TsScorebook from "@/components/TsScorebook";
 import { isManager } from "@/lib/lineup-generator";
 import { TS_POSITION, type TsBatterData, type TsGameMeta, type TsPitcherData } from "@/lib/ts-league/codes";
-import type { Game, Player } from "@/lib/types";
+import type { Game, InningsScore, Player } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+type LineupRow = {
+  player_id: string;
+  batting_order: number | null;
+  position: string | null;
+  pitcher_order: number | null;
+  innings_played: number | null;
+};
 
 export default async function TsLeaguePage({ params }: { params: Promise<{ gameId: string }> }) {
   const { gameId } = await params;
@@ -15,46 +23,71 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
     supabase.from("games").select("*").eq("id", gameId).maybeSingle(),
     supabase.from("players").select("id, name, stats_json").order("name"),
     supabase.from("game_stats").select("player_id, raw_form").eq("game_id", gameId),
-    supabase.from("lineups").select("player_id, batting_order, position").eq("game_id", gameId),
-    supabase.from("innings_score").select("inning").eq("game_id", gameId),
+    supabase.from("lineups").select("player_id, batting_order, position, pitcher_order, innings_played").eq("game_id", gameId),
+    supabase.from("innings_score").select("*").eq("game_id", gameId).order("inning"),
   ]);
   if (!game) notFound();
   const g = game as Game & { ts_meta?: TsGameMeta };
   const meta: TsGameMeta = g.ts_meta ?? {};
   const metaReady = "ts_meta" in (game as object);
 
-  const lineupList = (lineups as { player_id: string; batting_order: number | null; position: string | null }[] | null) ?? [];
+  const lineupList = (lineups as LineupRow[] | null) ?? [];
   const playerOpts = ((players as Pick<Player, "id" | "name" | "stats_json">[] | null) ?? [])
     .filter((p) => !isManager(p))
     .map((p) => {
       const l = lineupList.find((x) => x.player_id === p.id);
       return { id: p.id, name: p.name, pos: TS_POSITION[l?.position ?? ""] ?? 0, order: l?.batting_order ?? null };
     });
+  const known = new Set(playerOpts.map((p) => p.id));
+
+  // オーダーの打順(打順のある人を1番から)
+  const lineupBatOrder = lineupList
+    .filter((l) => l.batting_order != null && known.has(l.player_id))
+    .sort((a, b) => (a.batting_order ?? 0) - (b.batting_order ?? 0))
+    .map((l) => l.player_id);
+  // オーダーで決めた登板順(登板順か投球回のある人。なければ守備が投手の人)
+  let lineupPitOrder = lineupList
+    .filter((l) => known.has(l.player_id) && (l.pitcher_order != null || (l.innings_played ?? 0) >= 1))
+    .sort((a, b) => (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) || (a.batting_order ?? 999) - (b.batting_order ?? 999))
+    .map((l) => l.player_id);
+  if (!lineupPitOrder.length) lineupPitOrder = lineupList.filter((l) => l.position === "P" && known.has(l.player_id)).map((l) => l.player_id);
 
   const initialBatters: Record<string, TsBatterData> = {};
   const initialPitchers: Record<string, TsPitcherData> = {};
   for (const s of (stats as { player_id: string; raw_form: { ts?: TsBatterData; ts_p?: TsPitcherData } | null }[] | null) ?? []) {
+    if (!known.has(s.player_id)) continue;
     if (s.raw_form?.ts) initialBatters[s.player_id] = s.raw_form.ts;
     if (s.raw_form?.ts_p) initialPitchers[s.player_id] = s.raw_form.ts_p;
   }
-  const maxInning = Math.max(7, ...((innings as { inning: number }[] | null) ?? []).map((i) => i.inning));
+
+  // 当日の並び：このページで保存した並びがあればそれ、なければオーダーどおり(+ オーダー外で成績が入っている人を後ろに)
+  const batOrder = meta.batOrder?.length
+    ? meta.batOrder.filter((id) => known.has(id))
+    : [...lineupBatOrder, ...Object.keys(initialBatters).filter((id) => !lineupBatOrder.includes(id))];
+  const pitOrder = meta.pitOrder?.length
+    ? meta.pitOrder.filter((id) => known.has(id))
+    : [
+        ...lineupPitOrder,
+        ...Object.keys(initialPitchers)
+          .filter((id) => !lineupPitOrder.includes(id))
+          .sort((a, b) => initialPitchers[a].order - initialPitchers[b].order),
+      ];
+
+  const inningsList = (innings as InningsScore[] | null) ?? [];
   const lastSent = meta.sent?.[meta.sent.length - 1];
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-      <div className="flex gap-4 flex-wrap">
-        <Link href={`/stats/input/${g.id}`} className="text-sm text-[var(--pawapro-navy)] underline font-bold">← 成績入力に戻る</Link>
-        <Link href={`/schedule/${g.id}`} className="text-sm text-[var(--pawapro-navy)] underline font-bold">試合詳細</Link>
-      </div>
+      <Link href={`/schedule/${g.id}`} className="text-sm text-[var(--pawapro-navy)] underline font-bold">← 試合詳細に戻る</Link>
       <header>
-        <h1 className="bignum text-3xl mb-1">スカイツリーグに反映</h1>
+        <h1 className="bignum text-3xl mb-1">成績入力</h1>
         <p className="text-base text-zinc-700">{g.game_date} vs {g.opponent_name ?? "未定"}</p>
         <p className="text-sm text-zinc-600 mt-1">
-          打席ごとの結果・投手・コメントをここで入れると、スカイツリーグの「試合結果・打撃・投手・コメント」の4画面にまとめて送れます。期限は試合日から3日以内です。
+          打順どおりに並んでいます。自分の名前をタップして、打席ごとの結果を入れて「保存」を押してください。ここで入れた成績は、そのままスカイツリーグ(試合結果・打撃・投手・コメントの4画面)に送れます。期限は試合日から3日以内です。
         </p>
         {lastSent && (
           <p className={`text-sm font-bold mt-2 ${lastSent.ok ? "text-emerald-700" : "text-red-700"}`}>
-            前回の送信：{new Date(lastSent.at).toLocaleString("ja-JP")} {lastSent.ok ? "反映済み" : "一部失敗"}
+            前回のスカイツリーグへの送信：{new Date(lastSent.at).toLocaleString("ja-JP")} {lastSent.ok ? "反映済み" : "一部失敗"}
           </p>
         )}
       </header>
@@ -68,8 +101,10 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
         players={playerOpts}
         initialBatters={initialBatters}
         initialPitchers={initialPitchers}
+        initialBatOrder={batOrder}
+        initialPitOrder={pitOrder}
         meta={meta}
-        defaultInnings={maxInning}
+        innings={inningsList}
       />
     </main>
   );

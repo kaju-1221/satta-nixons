@@ -127,7 +127,7 @@ export async function GET(req: NextRequest) {
         .from("notifications")
         .select("id")
         .eq("type", "stats_remind")
-        .eq("link_url", `${publicEnv.siteUrl}/stats/input/${game.id}`)
+        .eq("link_url", `${publicEnv.siteUrl}/stats/ts/${game.id}`)
         .gte("created_at", todayIso)
         .limit(1);
       if (existingNotif && existingNotif.length > 0) continue;
@@ -136,7 +136,7 @@ export async function GET(req: NextRequest) {
         type: "stats_remind",
         title: `成績入力リマインド: ${game.game_date} vs ${game.opponent_name ?? "未定"}`,
         body: `試合終了から日が経っています。スカイツリーグ管理画面への転記期限(3日以内)があるため、成績入力をお願いします。`,
-        link_url: `${publicEnv.siteUrl}/stats/input/${game.id}`,
+        link_url: `${publicEnv.siteUrl}/stats/ts/${game.id}`,
       });
       result.reminder.created += 1;
     }
