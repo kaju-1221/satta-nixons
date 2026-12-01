@@ -8,6 +8,7 @@ import {
 } from "@/lib/actions/players";
 import PositionPicker from "@/components/PositionPicker";
 import { expandLegacyPositions } from "@/lib/positions";
+import { isManager } from "@/lib/lineup-generator";
 import type { Player } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +87,12 @@ export default async function PlayersPage() {
               投手制限(1試合最大3イニング)
             </span>
           </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="is_manager" className="w-5 h-5" />
+            <span className="text-sm font-bold text-zinc-700">
+              マネージャー(出席してもオーダーに入れない)
+            </span>
+          </label>
           <button
             type="submit"
             className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg hover:bg-[var(--pawapro-navy2)]"
@@ -136,6 +143,11 @@ export default async function PlayersPage() {
                       {p.is_pitcher_limited && (
                         <span className="text-xs px-2 py-0.5 rounded bg-[var(--pawapro-red)] text-white font-extrabold">
                           投手制限
+                        </span>
+                      )}
+                      {isManager(p) && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-zinc-600 text-white font-extrabold">
+                          マネージャー
                         </span>
                       )}
                     </div>

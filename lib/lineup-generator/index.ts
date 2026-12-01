@@ -58,6 +58,20 @@ export type GeneratorOutput = {
   warnings: string[];
 };
 
+/**
+ * マネージャーかどうか。
+ * - 選手管理で「マネージャー」にチェックした人(stats_json.is_manager)
+ * - 公式サイトの経歴に「マネージャー」と入っている人
+ * - サイトだけで登録した「ちかこ(マネ)」のように名前に (マネ) が付いている人
+ * マネージャーは自動オーダーにも、オーダー作成画面の「選手を追加」にも出さない。
+ */
+export function isManager(p: Pick<Player, "stats_json" | "name">): boolean {
+  const s = (p.stats_json as PlayerStats | null) ?? {};
+  if (s.is_manager === true) return true;
+  if (/[(（]\s*マネ/.test(p.name ?? "")) return true;
+  return typeof s.experience === "string" && s.experience.includes("マネージャー");
+}
+
 /** 公式の大分類ポジション → 守備位置候補 */
 const INFIELD: Position[] = ["1B", "2B", "3B", "SS"];
 const OUTFIELD: Position[] = ["LF", "CF", "RF"];
@@ -76,9 +90,7 @@ export function generateLineup(input: GeneratorInput): GeneratorOutput {
   );
   const attending = input.players.filter((p) => {
     if (!attendingIds.has(p.id)) return false;
-    const exp = (p.stats_json as PlayerStats)?.experience ?? "";
-    if (typeof exp === "string" && exp.includes("マネージャー")) return false;
-    return true;
+    return !isManager(p);
   });
 
   // 優先度スコア: 出席率×0.5 + 打率×0.2 + OPS×0.15 + 盗塁×0.15

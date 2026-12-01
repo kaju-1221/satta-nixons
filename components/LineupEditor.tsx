@@ -25,11 +25,15 @@ import {
   type LineupRow,
 } from "@/lib/lineup-generator";
 
+type Candidate = { id: string; name: string; attending: boolean };
+
 type Props = {
   gameId: string;
   initialRows: LineupRow[];
   innings: number;
   battingMode: "all" | "nine";
+  /** 「選手を追加」の候補(マネージャーを除いた全選手) */
+  candidates: Candidate[];
 };
 
 const ALL_POSITIONS: (Position | "BENCH")[] = [...POSITIONS, "BENCH"];
@@ -39,21 +43,73 @@ export default function LineupEditor({
   initialRows,
   innings,
   battingMode,
+  candidates,
 }: Props) {
   const [rows, setRows] = useState<LineupRow[]>(initialRows);
+  const [dirty, setDirty] = useState(false);
+  const inLineup = new Set(rows.map((r) => r.player_id));
+  const addable = candidates.filter((c) => !inLineup.has(c.id));
+  const addableAttending = addable.filter((c) => c.attending);
+  const addableOthers = addable.filter((c) => !c.attending);
+
+  /** 選手を末尾(控え)に追加する */
+  function addPlayer(id: string) {
+    const c = candidates.find((x) => x.id === id);
+    if (!c || inLineup.has(id)) return;
+    setRows((prev) =>
+      reassignBattingOrder(
+        [
+          ...prev,
+          {
+            player_id: c.id,
+            player_name: c.name,
+            batting_order: null,
+            position: "BENCH",
+            innings_played: 0,
+            start_inning: null,
+            end_inning: null,
+            position_changes: [],
+            pitcher_order: null,
+          },
+        ],
+        battingMode
+      )
+    );
+    setDirty(true);
+  }
+
+  /** 選手をオーダーから外す */
+  function removePlayer(id: string) {
+    const r = rows.find((x) => x.player_id === id);
+    if (!r) return;
+    if (!window.confirm(`${r.player_name} さんをオーダーから外しますか？`)) return;
+    setRows((prev) =>
+      reassignBattingOrder(
+        prev.filter((x) => x.player_id !== id),
+        battingMode
+      )
+    );
+    setPitcherIdOrder((prev) => prev.filter((x) => x !== id));
+    setDirty(true);
+  }
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   // 投手起用順序を独立した state で持つ(IP>=1 の選手の id を順番に保持)
   const [pitcherIdOrder, setPitcherIdOrder] = useState<string[]>(() =>
-    initialRows
-      .filter((r) => (r.innings_played || 0) >= 1)
-      .sort(
-        (a, b) =>
-          (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
-          (a.batting_order ?? 999) - (b.batting_order ?? 999)
-      )
-      .map((r) => r.player_id)
+    initialPitcherOrder(initialRows)
   );
+
+  // サーバー側のオーダーが変わったら(自動生成・クリアなど)画面の内容を入れ替える
+  const serverSig = JSON.stringify(
+    initialRows.map((r) => [r.player_id, r.batting_order, r.position, r.innings_played])
+  );
+  const [lastSig, setLastSig] = useState(serverSig);
+  if (serverSig !== lastSig) {
+    setLastSig(serverSig);
+    setRows(initialRows);
+    setPitcherIdOrder(initialPitcherOrder(initialRows));
+    setDirty(false);
+  }
 
   // PointerSensor は mouse/touch/pen を統一して扱う。TouchSensor との併用は競合を起こすため
   // モバイルでも PointerSensor のみで運用する。
@@ -193,6 +249,7 @@ export default function LineupEditor({
     await saveLineup(fd);
     setSaving(false);
     setSavedAt(new Date());
+    setDirty(false);
   }
 
   const totalIp = rows.reduce((sum, r) => sum + (r.innings_played || 0), 0);
@@ -213,8 +270,48 @@ export default function LineupEditor({
   return (
     <div className="space-y-4">
       <p className="text-xs text-zinc-500">
-        💡 行の左端 ⋮⋮ をドラッグするか ▲▼ ボタンで並び替えできます
+        💡 行の左端 ⋮⋮ をドラッグするか ▲▼ ボタンで並び替えできます。✕ でオーダーから外せます
       </p>
+      {/* 選手の追加 */}
+      <div className="pawapro-panel p-3 flex items-center gap-2 flex-wrap">
+        <label htmlFor="add-player" className="text-sm font-extrabold text-[var(--pawapro-navy)]">
+          ＋ 選手を追加
+        </label>
+        <select
+          id="add-player"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) addPlayer(e.target.value);
+          }}
+          disabled={addable.length === 0}
+          className="min-w-0 flex-1 rounded border-2 border-zinc-300 px-2 py-1.5 text-sm font-bold disabled:opacity-50"
+        >
+          <option value="">
+            {addable.length === 0 ? "追加できる選手はいません" : "選手を選ぶ(控えとして末尾に入ります)"}
+          </option>
+          {addableAttending.length > 0 && (
+            <optgroup label="出席の選手">
+              {addableAttending.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {addableOthers.length > 0 && (
+            <optgroup label="ほかの選手(出席未登録・助っ人など)">
+              {addableOthers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <span className="text-xs text-zinc-500 w-full">
+          マネージャーは候補に出ません。人数：{rows.length}名
+        </span>
+      </div>
       {/* オーダー編集 */}
       <div className="pawapro-panel p-3 sm:p-4">
         <DndContext
@@ -251,6 +348,7 @@ export default function LineupEditor({
                     onUpdatePositionChange={updatePositionChange}
                     onRemovePositionChange={removePositionChange}
                     onChangeNumber={changeNumber}
+                    onRemove={removePlayer}
                   />
                 ))}
               </tbody>
@@ -316,7 +414,12 @@ export default function LineupEditor({
       </div>
 
       <div className="flex items-center justify-end gap-3 flex-wrap">
-        {savedAt && (
+        {dirty && (
+          <span className="text-xs text-amber-700 font-bold">
+            ⚠ 選手の追加・削除はまだ保存されていません
+          </span>
+        )}
+        {savedAt && !dirty && (
           <span className="text-xs text-emerald-700 font-bold">
             ✅ {savedAt.toLocaleTimeString("ja-JP")} に保存
           </span>
@@ -452,6 +555,7 @@ type RowProps = {
     key: "innings_played" | "start_inning" | "end_inning",
     raw: string
   ) => void;
+  onRemove: (id: string) => void;
 };
 
 function SortableRow({
@@ -463,6 +567,7 @@ function SortableRow({
   onUpdatePositionChange,
   onRemovePositionChange,
   onChangeNumber,
+  onRemove,
 }: RowProps) {
   const {
     attributes,
@@ -621,10 +726,30 @@ function SortableRow({
           >
             ▼
           </button>
+          <button
+            type="button"
+            onClick={() => onRemove(r.player_id)}
+            className="px-1 py-0.5 text-xs sm:text-sm font-bold leading-none border border-red-300 text-red-600 rounded hover:bg-red-50"
+            aria-label={`${r.player_name} をオーダーから外す`}
+          >
+            ✕
+          </button>
         </div>
       </td>
     </tr>
   );
+}
+
+/** 投球回のある選手を登板順(なければ打順)で並べた id の一覧 */
+function initialPitcherOrder(rows: LineupRow[]): string[] {
+  return rows
+    .filter((r) => (r.innings_played || 0) >= 1)
+    .sort(
+      (a, b) =>
+        (a.pitcher_order ?? 999) - (b.pitcher_order ?? 999) ||
+        (a.batting_order ?? 999) - (b.batting_order ?? 999)
+    )
+    .map((r) => r.player_id);
 }
 
 /** 打順を上から振り直す。全員打ちなら BENCH でも打順を維持、9人打ちなら BENCH は打順なし */

@@ -92,6 +92,12 @@ export default async function StatsInputPage({
         <p className="text-base text-zinc-700">
           {formatDate(g.game_date)} vs {g.opponent_name ?? "未定"}
         </p>
+        <Link
+          href={`/stats/ts/${g.id}`}
+          className="inline-block mt-3 bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-4 py-2 rounded-lg shadow hover:brightness-95"
+        >
+          ⚾ 打席ごとに入力してスカイツリーグに反映する
+        </Link>
       </header>
 
       {/* 1. 個別選手成績入力 */}

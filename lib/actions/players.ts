@@ -11,6 +11,7 @@ export async function createPlayer(formData: FormData) {
 
   const positions = formData.getAll("position").map((v) => String(v));
   const isPitcherLimited = formData.get("is_pitcher_limited") === "on";
+  const isManager = formData.get("is_manager") === "on";
 
   const supabase = getSupabaseServerClient();
   await supabase.from("players").upsert(
@@ -18,7 +19,7 @@ export async function createPlayer(formData: FormData) {
       name,
       positions,
       is_pitcher_limited: isPitcherLimited,
-      stats_json: {},
+      stats_json: isManager ? { is_manager: true } : {},
     },
     { onConflict: "name" }
   );
@@ -36,6 +37,7 @@ export async function updatePlayer(formData: FormData) {
   const number = String(formData.get("number") ?? "").trim();
   const experience = String(formData.get("experience") ?? "").trim();
   const profile_text = String(formData.get("profile_text") ?? "").trim();
+  const is_manager = formData.get("is_manager") === "on";
 
   const supabase = getSupabaseServerClient();
   const { data: existing } = await supabase
@@ -57,6 +59,7 @@ export async function updatePlayer(formData: FormData) {
         number,
         experience,
         profile_text: profile_text === "" ? null : profile_text,
+        is_manager,
       },
     })
     .eq("id", id);
@@ -442,6 +445,10 @@ export async function importFromOfficial(
       saves: pitcher?.saves ?? null,
       innings_pitched: pitcher?.ip ?? null,
       pitcher_qualified: pitcher?.qualified ?? false,
+      // サイト側で設定したマネージャー区分は公式同期で消さない
+      ...(existingMap.get(p.name)?.stats_json.is_manager === true
+        ? { is_manager: true }
+        : {}),
     };
 
     return {

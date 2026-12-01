@@ -56,6 +56,8 @@ export type PlayerStats = {
   // 公式サイト由来のメタ情報
   number?: string;
   experience?: string;
+  /** マネージャー(オーダーに入れない)。選手管理画面で設定 */
+  is_manager?: boolean;
   profile_text?: string | null;
   profile_url?: string;
   /** その他生データ */

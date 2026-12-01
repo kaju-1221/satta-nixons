@@ -8,7 +8,7 @@ import {
   type Recruitment,
 } from "@/lib/scraper/recruitments";
 import { publicEnv } from "@/lib/env";
-import { sendLineText } from "@/lib/line";
+import { sendLineText, TS_TEAM_MAIN_URL } from "@/lib/line";
 
 export type RefreshResult = {
   total: number;
@@ -85,5 +85,5 @@ function buildLineMessage(items: Recruitment[]): string {
       return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}${place ? `\n📍 ${place}` : ""}`;
     })
     .join("\n\n");
-  return `${header}\n\n${body}\n\n${publicEnv.siteUrl}/recruitments`;
+  return `${header}\n\n${body}\n\n${TS_TEAM_MAIN_URL}`;
 }

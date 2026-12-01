@@ -4,6 +4,9 @@ import { env } from "@/lib/env";
 const BROADCAST_ENDPOINT = "https://api.line.me/v2/bot/message/broadcast";
 const PUSH_ENDPOINT = "https://api.line.me/v2/bot/message/push";
 
+/** LINE の対戦募集通知に付けるリンク(スカイツリーグのチーム管理画面) */
+export const TS_TEAM_MAIN_URL = "https://ts-league.com/team/satta/main.php";
+
 /**
  * LINE Messaging API でテキストメッセージを送信する。
  * 1回の呼び出しで最大 5 メッセージまで配列で送信可能。

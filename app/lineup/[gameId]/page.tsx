@@ -9,7 +9,12 @@ import LineupEditor from "@/components/LineupEditor";
 import ShareLinkButton from "@/components/ShareLinkButton";
 import { publicEnv } from "@/lib/env";
 import type { Game, Player } from "@/lib/types";
-import type { LineupRow, Position, PositionChange } from "@/lib/lineup-generator";
+import {
+  isManager,
+  type LineupRow,
+  type Position,
+  type PositionChange,
+} from "@/lib/lineup-generator";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +71,7 @@ export default async function LineupPage({
   const [{ data: game }, { data: players }, { data: lineup }, { data: attendances }] =
     await Promise.all([
       supabase.from("games").select("*").eq("id", gameId).maybeSingle(),
-      supabase.from("players").select("id, name").order("name"),
+      supabase.from("players").select("id, name, stats_json").order("name"),
       supabase
         .from("lineups")
         .select("*")
@@ -81,12 +86,18 @@ export default async function LineupPage({
 
   if (!game) notFound();
   const g = game as Game;
-  const playerMap = new Map(
-    (players as { id: string; name: string }[] | null)?.map((p) => [p.id, p.name]) ?? []
-  );
+  const playerList =
+    (players as Pick<Player, "id" | "name" | "stats_json">[] | null) ?? [];
+  const playerMap = new Map(playerList.map((p) => [p.id, p.name]));
   const lineupRows = (lineup as LineupDbRow[] | null) ?? [];
-  const attendingCount =
-    (attendances as { player_id: string }[] | null)?.length ?? 0;
+  const attendingIds = new Set(
+    ((attendances as { player_id: string }[] | null) ?? []).map((a) => a.player_id)
+  );
+  const attendingCount = attendingIds.size;
+  // オーダー作成画面の「選手を追加」の候補(マネージャーは除く。出席者を先に)
+  const candidates = playerList
+    .filter((p) => !isManager(p))
+    .map((p) => ({ id: p.id, name: p.name, attending: attendingIds.has(p.id) }));
   const battingMode: "all" | "nine" =
     g.batting_mode === "nine" ? "nine" : "all";
 
@@ -177,20 +188,20 @@ export default async function LineupPage({
         )}
       </div>
 
-      {initialRows.length === 0 ? (
+      {initialRows.length === 0 && (
         <div className="pawapro-panel p-6 text-center text-base text-zinc-700">
           {attendingCount === 0
-            ? "まだ出席者がいません。試合詳細ページで出欠を登録してください。"
-            : "オーダー未作成です。「⚙ このモードで自動生成」を押してください。"}
+            ? "まだ出席者がいません。試合詳細ページで出欠を登録するか、下の「＋ 選手を追加」から手で入れてください。"
+            : "オーダー未作成です。「⚙ このモードで自動生成」を押すか、下の「＋ 選手を追加」から手で入れてください。"}
         </div>
-      ) : (
-        <LineupEditor
-          gameId={g.id}
-          initialRows={initialRows}
-          innings={7}
-          battingMode={battingMode}
-        />
       )}
+      <LineupEditor
+        gameId={g.id}
+        initialRows={initialRows}
+        innings={7}
+        battingMode={battingMode}
+        candidates={candidates}
+      />
 
       <details className="text-sm text-zinc-600">
         <summary className="cursor-pointer font-bold">自動生成のロジック</summary>

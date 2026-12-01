@@ -105,6 +105,21 @@ export default async function PlayerEditPage({
           </span>
         </label>
 
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="is_manager"
+            defaultChecked={
+              (p.stats_json as { is_manager?: boolean } | null)?.is_manager ===
+              true
+            }
+            className="w-5 h-5"
+          />
+          <span className="text-sm font-bold text-zinc-700">
+            マネージャー(出席してもオーダーに入れない)
+          </span>
+        </label>
+
         <div className="pt-2">
           <button
             type="submit"

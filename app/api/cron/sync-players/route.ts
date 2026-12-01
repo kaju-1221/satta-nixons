@@ -7,7 +7,7 @@ import {
   type Recruitment,
 } from "@/lib/scraper/recruitments";
 import { publicEnv } from "@/lib/env";
-import { sendLineText } from "@/lib/line";
+import { sendLineText, TS_TEAM_MAIN_URL } from "@/lib/line";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
         return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}${place ? `\n📍 ${place}` : ""}`;
       });
       const header = `🔔 新しい土曜の対戦募集 (${newSaturdayRecruitments.length} 件)`;
-      const text = `${header}\n\n${lines.join("\n\n")}\n\n${publicEnv.siteUrl}/recruitments`;
+      const text = `${header}\n\n${lines.join("\n\n")}\n\n${TS_TEAM_MAIN_URL}`;
       await sendLineText(text);
       result.line.sent = newSaturdayRecruitments.length;
     } catch (e) {
