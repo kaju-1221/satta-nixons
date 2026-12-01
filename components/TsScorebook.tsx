@@ -21,6 +21,8 @@ import {
   saveScorebook,
   saveTsMeta,
   sendToTsLeague,
+  updateOrder,
+  type OrderOp,
   type SendResult,
 } from "@/lib/actions/ts-league";
 import { saveInningsScore } from "@/lib/actions/stats";
@@ -135,75 +137,77 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   const setP = (pid: string, patch: Partial<TsPitcherData>) => setPit((prev) => ({ ...prev, [pid]: { ...prev[pid], ...patch } }));
   const msg = (key: string, text: string) => setRowMsg((m) => ({ ...m, [key]: text }));
 
-  /** 並び(打順・登板順)を保存する。当日の変更(追加・削除・入れ替え)を全員の画面とスカイツリーグに反映するため */
-  async function saveOrder(patch: Pick<TsGameMeta, "batOrder" | "pitOrder">) {
+  /**
+   * 並び(打順・登板順)を1操作ずつサーバーで変える。サーバーが最新の並びに当てて返すので、
+   * 別の人が先に足した・外した選手を消さない。返ってきた並びと、まだ画面にない人の保存済み成績を取り込む。
+   */
+  async function changeOrder(kind: "bat" | "pit", op: OrderOp): Promise<boolean> {
     setOrderMsg("並びを保存中…");
-    const r = await saveTsMeta(gameId, patch);
-    setOrderMsg(r.ok ? "並びを保存しました" : r.message);
+    const r = await updateOrder(gameId, kind, op, kind === "bat" ? initialBatOrder : initialPitOrder);
+    setOrderMsg(r.message);
+    if (!r.ok) return false;
+    const saved = r.saved ?? {};
+    if (kind === "bat") {
+      setBat((prev) => {
+        const m = { ...prev };
+        for (const id of r.order) if (!m[id]) m[id] = (saved[id] as TsBatterData | undefined) ?? emptyBatter(byId.get(id)?.pos ?? 0);
+        return m;
+      });
+      setBatSaved((s) => { const c = new Set(s); for (const id of Object.keys(saved)) c.add(id); return c; });
+      setBatOrder(r.order);
+    } else {
+      setPit((prev) => {
+        const m = { ...prev };
+        r.order.forEach((id, i) => { if (!m[id]) m[id] = (saved[id] as TsPitcherData | undefined) ?? emptyPitcher(i + 1); });
+        return m;
+      });
+      setPitSaved((s) => { const c = new Set(s); for (const id of Object.keys(saved)) c.add(id); return c; });
+      setPitOrder(r.order);
+    }
     setPreview(null);
+    return true;
   }
 
   // ----- 打者の追加・削除・並べ替え -----
-  const addBatter = (pid: string) => {
+  const addBatter = async (pid: string) => {
     if (!pid || batOrder.includes(pid)) return;
-    const next = [...batOrder, pid];
-    setBatOrder(next);
-    setBat((prev) => ({ ...prev, [pid]: prev[pid] ?? initialBatters[pid] ?? emptyBatter(byId.get(pid)?.pos ?? 0) }));
-    setOpenBat(pid);
-    void saveOrder({ batOrder: next });
+    if (await changeOrder("bat", { type: "add", pid })) setOpenBat(pid);
   };
   const removeBatter = async (pid: string) => {
     const name = byId.get(pid)?.name ?? "";
     const had = batSaved.has(pid);
     if (!window.confirm(`${name} さんを打者の一覧から外しますか？${had ? "\n入力済みの打撃成績も消えます。" : ""}`)) return;
-    const next = batOrder.filter((x) => x !== pid);
-    setBatOrder(next);
-    if (openBat === pid) setOpenBat(null);
     if (had) {
-      await saveScorebook(gameId, { batters: [{ player_id: pid, data: null }], pitchers: [] });
+      // 成績の削除が成功してから並びを変える(失敗したら一覧に残して知らせる)
+      const r = await saveScorebook(gameId, { batters: [{ player_id: pid, data: null }], pitchers: [] });
+      if (!r.ok) { msg(`b:${pid}`, `外せませんでした：${r.message}`); return; }
       setBatSaved((s) => { const c = new Set(s); c.delete(pid); return c; });
       setBat((prev) => ({ ...prev, [pid]: emptyBatter(byId.get(pid)?.pos ?? 0) }));
     }
-    await saveOrder({ batOrder: next });
+    if (openBat === pid) setOpenBat(null);
+    await changeOrder("bat", { type: "remove", pid });
   };
-  const moveBatter = (pid: string, dir: -1 | 1) => {
-    const i = batOrder.indexOf(pid), j = i + dir;
-    if (i < 0 || j < 0 || j >= batOrder.length) return;
-    const next = [...batOrder]; [next[i], next[j]] = [next[j], next[i]];
-    setBatOrder(next);
-    void saveOrder({ batOrder: next });
-  };
+  const moveBatter = (pid: string, dir: -1 | 1) => { void changeOrder("bat", { type: "move", pid, dir }); };
 
   // ----- 投手の追加・削除・並べ替え -----
-  const addPitcher = (pid: string) => {
+  const addPitcher = async (pid: string) => {
     if (!pid || pitOrder.includes(pid)) return;
-    const next = [...pitOrder, pid];
-    setPitOrder(next);
-    setPit((prev) => ({ ...prev, [pid]: prev[pid] ?? initialPitchers[pid] ?? emptyPitcher(next.length) }));
-    setOpenPit(pid);
-    void saveOrder({ pitOrder: next });
+    if (await changeOrder("pit", { type: "add", pid })) setOpenPit(pid);
   };
   const removePitcher = async (pid: string) => {
     const name = byId.get(pid)?.name ?? "";
     const had = pitSaved.has(pid);
     if (!window.confirm(`${name} さんを投手の一覧から外しますか？${had ? "\n入力済みの投手成績も消えます。" : ""}`)) return;
-    const next = pitOrder.filter((x) => x !== pid);
-    setPitOrder(next);
-    if (openPit === pid) setOpenPit(null);
     if (had) {
-      await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: null }] });
+      const r = await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: null }] });
+      if (!r.ok) { msg(`p:${pid}`, `外せませんでした：${r.message}`); return; }
       setPitSaved((s) => { const c = new Set(s); c.delete(pid); return c; });
-      setPit((prev) => ({ ...prev, [pid]: emptyPitcher(next.length + 1) }));
+      setPit((prev) => ({ ...prev, [pid]: emptyPitcher(1) }));
     }
-    await saveOrder({ pitOrder: next });
+    if (openPit === pid) setOpenPit(null);
+    await changeOrder("pit", { type: "remove", pid });
   };
-  const movePitcher = (pid: string, dir: -1 | 1) => {
-    const i = pitOrder.indexOf(pid), j = i + dir;
-    if (i < 0 || j < 0 || j >= pitOrder.length) return;
-    const next = [...pitOrder]; [next[i], next[j]] = [next[j], next[i]];
-    setPitOrder(next);
-    void saveOrder({ pitOrder: next });
-  };
+  const movePitcher = (pid: string, dir: -1 | 1) => { void changeOrder("pit", { type: "move", pid, dir }); };
 
   // ----- 1人分の保存(ほかの人の入力は書きかえない) -----
   async function saveBatter(pid: string) {
@@ -394,7 +398,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
           })}
         </ol>
         <div className="flex items-center gap-2 flex-wrap">
-          <select value="" onChange={(e) => addBatter(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="打者を追加">
+          <select value="" onChange={(e) => { void addBatter(e.target.value); }} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="打者を追加">
             <option value="">＋ 打者を追加(スタメン変更・代打・代走・助っ人など)</option>
             {notInBat.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -474,7 +478,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
             );
           })}
         </ol>
-        <select value="" onChange={(e) => addPitcher(e.target.value)} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="投手を追加">
+        <select value="" onChange={(e) => { void addPitcher(e.target.value); }} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="投手を追加">
           <option value="">＋ 投手を追加(登板順の最後に入ります)</option>
           {notInPit.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>

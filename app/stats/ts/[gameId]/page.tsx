@@ -61,15 +61,14 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
   }
 
   // 当日の並び：このページで保存した並びがあればそれ、なければオーダーどおり(+ オーダー外で成績が入っている人を後ろに)
-  const batOrder = meta.batOrder?.length
-    ? meta.batOrder.filter((id) => known.has(id))
-    : [...lineupBatOrder, ...Object.keys(initialBatters).filter((id) => !lineupBatOrder.includes(id))];
-  const pitOrder = meta.pitOrder?.length
-    ? meta.pitOrder.filter((id) => known.has(id))
-    : [
-        ...lineupPitOrder,
+  // 保存した並びにいない人でも成績が入っていれば末尾に出す(入力が見えなくならないように)
+  const savedBat = meta.batOrder?.length ? meta.batOrder.filter((id) => known.has(id)) : lineupBatOrder;
+  const batOrder = [...savedBat, ...Object.keys(initialBatters).filter((id) => !savedBat.includes(id))];
+  const savedPit = meta.pitOrder?.length ? meta.pitOrder.filter((id) => known.has(id)) : lineupPitOrder;
+  const pitOrder = [
+        ...savedPit,
         ...Object.keys(initialPitchers)
-          .filter((id) => !lineupPitOrder.includes(id))
+          .filter((id) => !savedPit.includes(id))
           .sort((a, b) => initialPitchers[a].order - initialPitchers[b].order),
       ];
 
@@ -80,7 +79,7 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
     <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
       <Link href={`/schedule/${g.id}`} className="text-sm text-[var(--pawapro-navy)] underline font-bold">← 試合詳細に戻る</Link>
       <header>
-        <h1 className="bignum text-3xl mb-1">成績入力</h1>
+        <h1 className="bignum text-3xl mb-1">成績入力(スカイツリーグに反映)</h1>
         <p className="text-base text-zinc-700">{g.game_date} vs {g.opponent_name ?? "未定"}</p>
         <p className="text-sm text-zinc-600 mt-1">
           打順どおりに並んでいます。自分の名前をタップして、打席ごとの結果を入れて「保存」を押してください。ここで入れた成績は、そのままスカイツリーグ(試合結果・打撃・投手・コメントの4画面)に送れます。期限は試合日から3日以内です。

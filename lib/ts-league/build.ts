@@ -164,7 +164,7 @@ export function buildResultPart(f: TsForm, ctx: BuildCtx): BuiltPart {
     const oppBy = (i: number) => innList.find((x) => x.inning === i)?.opp_score ?? 0;
     const ourTotal = Array.from({ length: n }, (_, i) => ourBy(i + 1)).reduce((a, b) => a + b, 0) + (meta.offeredOur ?? 0);
     const oppTotal = Array.from({ length: n }, (_, i) => oppBy(i + 1)).reduce((a, b) => a + b, 0) + (meta.offeredOpp ?? 0);
-    if (!innList.length) errors.push("スコア(各回の得点)が入っていません(このページの「③ スコア」)");
+    if (!innList.length && !meta.innings) errors.push("スコア(各回の得点)が入っていません(このページの「③ スコア」)");
     const first = ourFirst ? { team: s.team, by: ourBy, off: meta.offeredOur ?? 0, total: ourTotal } : { team: opp, by: oppBy, off: meta.offeredOpp ?? 0, total: oppTotal };
     const second = ourFirst ? { team: opp, by: oppBy, off: meta.offeredOpp ?? 0, total: oppTotal } : { team: s.team, by: ourBy, off: meta.offeredOur ?? 0, total: ourTotal };
     // スカイツリーグの欄名: 1行目(先攻)= GameHomeTeamId / GameAwayTeamScoreNo* / GameHomeTeamAllScore、2行目(後攻)= GameAwayTeamId / GameHomeTeamScoreNo* / GameAwayTeamAllScore
@@ -213,9 +213,9 @@ export function buildBattingPart(f: TsForm, ctx: BuildCtx): BuiltPart {
       ? (batOrder.indexOf(pid) >= 0 ? batOrder.indexOf(pid) + 1 : 999)
       : lineupList.find((l) => l.player_id === pid)?.batting_order ?? 999;
     const batters = statsList
-      .filter((st) => !batOrder?.length || batOrder.includes(st.player_id))
       .filter((st) => (st.raw_form?.ts?.pas ?? []).some((p) => p.code) || (st.raw_form?.ts?.sub ?? 0) > 0)
       .sort((a, b) => order(a.player_id) - order(b.player_id));
+    for (const st of batters) if (batOrder?.length && !batOrder.includes(st.player_id)) warnings.push(`「${playerById.get(st.player_id)?.name ?? "?"}」さんが当日の打順にいないため、最後に入れています(画面で並びを確認してください)`);
     if (!batters.length) errors.push("打席の結果がまだ入っていません(このページの「① 打者成績」)");
     const prevRows = Math.max(0, ...f.fields.map((x) => Number((x.name.match(/^MemberScoreOfUserId\[(\d+)\]$/) || [])[1] || 0)));
     const total = Math.max(batters.length, prevRows);
@@ -275,9 +275,9 @@ export function buildPitchingPart(f: TsForm, ctx: BuildCtx): BuiltPart {
         const order = po?.length ? (po.indexOf(st.player_id) >= 0 ? po.indexOf(st.player_id) + 1 : 99) : t?.order ?? lo;
         return { st, t, outs, order };
       })
-      .filter((x) => !ctx.meta.pitOrder?.length || ctx.meta.pitOrder.includes(x.st.player_id))
       .filter((x) => x.outs > 0 || (x.t && (x.t.runs || x.t.hits || x.t.bb)))
       .sort((a, b) => a.order - b.order);
+    for (const x of pitchers) if (ctx.meta.pitOrder?.length && !ctx.meta.pitOrder.includes(x.st.player_id)) warnings.push(`「${playerById.get(x.st.player_id)?.name ?? "?"}」さんが当日の登板順にいないため、最後に入れています`);
     if (!pitchers.length) errors.push("投手の成績がまだ入っていません(このページの「② 投手成績」)");
     const prevRows = Math.max(0, ...f.fields.map((x) => Number((x.name.match(/^MemberScoreDfUserId\[(\d+)\]$/) || [])[1] || 0)));
     const total = Math.max(pitchers.length, prevRows);

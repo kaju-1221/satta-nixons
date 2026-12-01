@@ -90,6 +90,46 @@ export async function saveTsMeta(gameId: string, patch: TsGameMeta): Promise<{ o
   return { ok: true, message: "保存しました" };
 }
 
+export type OrderOp = { type: "add" | "remove"; pid: string } | { type: "move"; pid: string; dir: -1 | 1 };
+
+/**
+ * 当日の並び(打順・登板順)を1操作だけ変えて保存する。
+ * 画面の手元の並びを丸ごと送ると、別の人が先に足した選手を消してしまうため、
+ * 必ずデータベースの最新の並びを読み、その上に「追加・削除・移動」を1つだけ当てる。
+ * まだ並びが保存されていなければ base(オーダーから作った並び)から始める。
+ */
+export async function updateOrder(
+  gameId: string,
+  kind: "bat" | "pit",
+  op: OrderOp,
+  base: string[],
+): Promise<{ ok: boolean; message: string; order: string[]; saved?: Record<string, TsBatterData | TsPitcherData> }> {
+  const supabase = getSupabaseServerClient();
+  const { data, error: e1 } = await supabase.from("games").select("ts_meta").eq("id", gameId).maybeSingle();
+  if (e1) return { ok: false, message: missingColumn(e1.message), order: base };
+  const meta: TsGameMeta = (data as { ts_meta?: TsGameMeta } | null)?.ts_meta ?? {};
+  const key = kind === "bat" ? "batOrder" : "pitOrder";
+  const cur = meta[key]?.length ? [...(meta[key] as string[])] : [...base];
+  let next = cur;
+  if (op.type === "add") next = cur.includes(op.pid) ? cur : [...cur, op.pid];
+  else if (op.type === "remove") next = cur.filter((x) => x !== op.pid);
+  else if (op.type === "move") {
+    const i = cur.indexOf(op.pid), j = i + op.dir;
+    if (i >= 0 && j >= 0 && j < cur.length) { next = [...cur]; [next[i], next[j]] = [next[j], next[i]]; }
+  }
+  const { error } = await supabase.from("games").update({ ts_meta: { ...meta, [key]: next } }).eq("id", gameId);
+  if (error) return { ok: false, message: missingColumn(error.message), order: cur };
+  // 別の人が足した選手の入力済みの成績も画面に取り込めるように、並びにいる人の保存済みデータを返す
+  const { data: st } = await supabase.from("game_stats").select("player_id, raw_form").eq("game_id", gameId).in("player_id", next.length ? next : ["-"]);
+  const saved: Record<string, TsBatterData | TsPitcherData> = {};
+  for (const r of (st as { player_id: string; raw_form: { ts?: TsBatterData; ts_p?: TsPitcherData } | null }[] | null) ?? []) {
+    const v = kind === "bat" ? r.raw_form?.ts : r.raw_form?.ts_p;
+    if (v) saved[r.player_id] = v;
+  }
+  paths(gameId);
+  return { ok: true, message: "並びを保存しました", order: next, saved };
+}
+
 function missingColumn(msg: string) {
   return /ts_meta/.test(msg)
     ? "データベースの準備がまだです。Supabase の SQL Editor で supabase/migrations/009_ts_league_sync.sql を実行してください。"
