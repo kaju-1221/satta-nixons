@@ -34,7 +34,7 @@ export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
               type="submit"
               className="text-xs px-3 py-1 rounded border-2 border-red-300 text-red-700 hover:bg-red-50 font-bold"
             >
-              🗑 写真を削除
+              写真を削除
             </button>
           </form>
         )}
@@ -56,7 +56,7 @@ export default function PlayerPhotoUploader({ playerId, currentUrl }: Props) {
           type="submit"
           className="text-sm bg-[var(--pawapro-navy)] text-white font-bold px-3 py-1.5 rounded hover:bg-[var(--pawapro-navy2)]"
         >
-          {hasPhoto ? "🔄 この写真に入れ替える" : "📷 写真をアップロード"}
+          {hasPhoto ? "この写真に入れ替える" : "写真をアップロード"}
         </button>
         <p className="text-xs text-zinc-500">
           JPEG / PNG / WebP 対応。1選手1枚 (新しい写真をアップロードすると自動で置き換わります)。

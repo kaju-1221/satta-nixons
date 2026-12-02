@@ -76,13 +76,13 @@ export async function refreshRecruitments(): Promise<RefreshResult> {
 }
 
 function buildLineMessage(items: Recruitment[]): string {
-  const header = `🔔 新しい土曜の対戦募集 (${items.length} 件)`;
+  const header = `新しい土曜の対戦募集 (${items.length} 件)`;
   const body = items
     .map((r) => {
       const md = r.game_date.slice(5).replace("-", "/");
       const time = r.start_time ? ` ${r.start_time}〜` : "";
       const place = [r.ward, r.field].filter(Boolean).join(" ");
-      return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}${place ? `\n📍 ${place}` : ""}`;
+      return `${md}(土)${time}\n${r.posting_team ?? "?"}${place ? `\n${place}` : ""}`;
     })
     .join("\n\n");
   return `${header}\n\n${body}\n\n${TS_TEAM_MAIN_URL}`;

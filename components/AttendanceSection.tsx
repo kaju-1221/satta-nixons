@@ -56,7 +56,7 @@ export default function AttendanceSection({ gameId, players, attendances }: Prop
               playerId={meId}
               status="attending"
               current={attMap.get(meId)}
-              label="⭕ 出席"
+              label="出席"
               tone="green"
             />
             <StatusButton
@@ -64,7 +64,7 @@ export default function AttendanceSection({ gameId, players, attendances }: Prop
               playerId={meId}
               status="absent"
               current={attMap.get(meId)}
-              label="❌ 欠席"
+              label="欠席"
               tone="red"
             />
             <StatusButton
@@ -72,7 +72,7 @@ export default function AttendanceSection({ gameId, players, attendances }: Prop
               playerId={meId}
               status="undecided"
               current={attMap.get(meId)}
-              label="🔺 未定"
+              label="未定"
               tone="amber"
             />
           </div>
@@ -168,11 +168,11 @@ function Tile({
 function statusLabel(s: Attendance["status"] | undefined) {
   switch (s) {
     case "attending":
-      return <span className="text-emerald-700 font-bold">⭕ 出席</span>;
+      return <span className="text-emerald-700 font-bold">出席</span>;
     case "absent":
-      return <span className="text-red-700 font-bold">❌ 欠席</span>;
+      return <span className="text-red-700 font-bold">欠席</span>;
     case "undecided":
-      return <span className="text-amber-700 font-bold">🔺 未定</span>;
+      return <span className="text-amber-700 font-bold">未定</span>;
     default:
       return <span className="text-zinc-400">未登録</span>;
   }

@@ -57,7 +57,7 @@ export default async function RecruitmentsPage() {
 
       <section>
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)] mb-3">
-          🔥 土曜開催 ({saturday.length})
+          土曜開催 ({saturday.length})
         </h2>
         {saturday.length === 0 ? (
           <Empty>現在、土曜開催の募集はありません。</Empty>
@@ -132,11 +132,11 @@ function RecruitmentCard({
         )}
       </div>
       <p className="text-base font-bold text-zinc-900 mt-1">
-        ⚾ {r.opponent_name ?? "?"}
+        {r.opponent_name ?? "?"}
       </p>
       {r.location && (
         <p className="text-sm text-zinc-600 mt-0.5">
-          📍 {raw?.ward ?? ""} {r.location}
+          場所: {raw?.ward ?? ""} {r.location}
         </p>
       )}
       {raw?.detail && (

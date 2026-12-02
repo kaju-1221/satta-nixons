@@ -39,7 +39,7 @@ export default async function Home() {
           />
           <div className="text-center sm:text-left space-y-3">
             <p className="inline-block bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] text-sm sm:text-base font-extrabold tracking-widest px-3 py-1 rounded">
-              ⚾ TOKYO SKYTREE LEAGUE
+              TOKYO SKYTREE LEAGUE
             </p>
             <h1 className="team-logo-text text-5xl sm:text-7xl leading-[1.05]">
               SATTA
@@ -137,7 +137,7 @@ function NextGameCard({ game }: { game: Game }) {
               href={game.opponent_url}
               className="ml-2 text-xs text-[var(--pawapro-navy)] underline"
             >
-              成績ページ↗
+              成績ページ
             </ExternalLink>
           )}
         </dd>
@@ -153,7 +153,7 @@ function NextGameCard({ game }: { game: Game }) {
               href={game.location_url}
               className="ml-2 text-xs text-[var(--pawapro-navy)] underline"
             >
-              地図↗
+              地図
             </ExternalLink>
           )}
         </dd>
@@ -170,7 +170,7 @@ function StandingsTable({ standings }: { standings: Standing[] }) {
     return (
       <div className="pawapro-panel p-5">
         <p className="text-base text-zinc-700">
-          リーグ順位は <strong>「⚾ 公式サイトから同期」</strong>{" "}
+          リーグ順位は <strong>「公式サイトから同期」</strong>{" "}
           ボタン(/players ページ)を押すと取得されます。
         </p>
       </div>

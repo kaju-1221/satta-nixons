@@ -58,7 +58,7 @@ export default function CopyableField({
         aria-label="この値をコピー"
         title="コピー"
       >
-        {copied ? "✓" : "📋"}
+        {copied ? "済" : "コピー"}
       </button>
     </span>
   );

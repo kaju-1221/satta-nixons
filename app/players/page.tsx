@@ -48,7 +48,7 @@ export default async function PlayersPage() {
             className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-4 py-2 rounded-lg shadow hover:brightness-95"
             title="公式サイトから 写真・背番号・経歴・紹介文・守備エリア・投手制限 を一括取得して反映します(数秒かかります)"
           >
-            ⚾ 公式サイトから同期
+            公式サイトから同期
           </button>
         </form>
       </header>
@@ -183,7 +183,7 @@ export default async function PlayersPage() {
                     href={`/players/${p.id}/edit`}
                     className="text-xs px-3 py-1 rounded bg-[var(--pawapro-navy)] text-white font-bold hover:bg-[var(--pawapro-navy2)]"
                   >
-                    ✏️ 編集
+                    編集
                   </Link>
                   <form action={togglePitcherLimited}>
                     <input type="hidden" name="id" value={p.id} />

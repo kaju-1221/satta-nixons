@@ -4,7 +4,7 @@ import { useState } from "react";
 
 export default function ShareLinkButton({
   url,
-  label = "🔗 共有リンクをコピー",
+  label = "共有リンクをコピー",
   className = "bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)]",
 }: {
   url: string;
@@ -37,7 +37,7 @@ export default function ShareLinkButton({
       className={`text-sm font-extrabold px-4 py-2 rounded-lg hover:brightness-95 ${className}`}
       title={url}
     >
-      {copied ? "✅ コピーしました" : label}
+      {copied ? "コピーしました" : label}
     </button>
   );
 }

@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
         await supabase.from("notifications").insert({
           user_id: null,
           type: "recruitment",
-          title: `🔔 ${r.game_date}(土) 対戦募集: ${r.posting_team ?? "?"}`,
+          title: `${r.game_date}(土) 対戦募集: ${r.posting_team ?? "?"}`,
           body: `${r.field ?? ""} ${r.start_time ?? ""}\n${r.detail.slice(0, 100)}`,
           link_url: `${publicEnv.siteUrl}/recruitments`,
         });

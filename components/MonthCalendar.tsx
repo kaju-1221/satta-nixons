@@ -117,7 +117,7 @@ export default function MonthCalendar({ games }: Props) {
                   className="block mt-0.5 truncate rounded bg-[var(--pawapro-navy)] text-white text-[10px] px-1 py-0.5 font-bold hover:bg-[var(--pawapro-navy2)]"
                   title={g.opponent_name ?? "試合"}
                 >
-                  ⚾ {g.opponent_name ?? "試合"}
+                  {g.opponent_name ?? "試合"}
                 </Link>
               ))}
             </div>

@@ -154,7 +154,7 @@ export default async function LineupPage({
             type="submit"
             className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-5 py-2 rounded-lg shadow hover:brightness-95"
           >
-            ⚙ このモードで自動生成
+            このモードで自動生成
           </button>
           {initialRows.length > 0 && (
             <ShareLinkButton url={shareUrl} />
@@ -167,7 +167,7 @@ export default async function LineupPage({
               target="_blank"
               className="text-sm underline text-[var(--pawapro-navy)] font-bold"
             >
-              👀 共有ページをプレビュー
+              共有ページをプレビュー
             </Link>
             <form action={clearLineup}>
               <input type="hidden" name="game_id" value={g.id} />
@@ -175,7 +175,7 @@ export default async function LineupPage({
                 type="submit"
                 className="text-sm px-3 py-1.5 rounded border-2 border-red-300 text-red-700 hover:bg-red-50 font-bold"
               >
-                🗑 オーダーをクリア
+                オーダーをクリア
               </button>
             </form>
             <span className="text-xs text-zinc-500 ml-auto">
@@ -192,7 +192,7 @@ export default async function LineupPage({
         <div className="pawapro-panel p-6 text-center text-base text-zinc-700">
           {attendingCount === 0
             ? "まだ出席者がいません。試合詳細ページで出欠を登録するか、下の「＋ 選手を追加」から手で入れてください。"
-            : "オーダー未作成です。「⚙ このモードで自動生成」を押すか、下の「＋ 選手を追加」から手で入れてください。"}
+            : "オーダー未作成です。「このモードで自動生成」を押すか、下の「＋ 選手を追加」から手で入れてください。"}
         </div>
       )}
       <LineupEditor
@@ -207,7 +207,7 @@ export default async function LineupPage({
         <summary className="cursor-pointer font-bold">自動生成のロジック</summary>
         <ul className="list-disc pl-5 mt-2 space-y-1 leading-relaxed">
           <li>
-            出席者(⭕出席のみ、マネージャー除外)から優先度を計算:{" "}
+            出席者(出席のみ、マネージャー除外)から優先度を計算:{" "}
             <b>出席率×0.5 + 打率×0.2 + OPS×0.15 + 盗塁×0.15</b>
           </li>
           <li>守備配置: 投手 → 捕手 → 内野 → 外野 → 残りはDH/控え</li>

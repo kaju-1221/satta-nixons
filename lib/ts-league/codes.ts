@@ -155,6 +155,7 @@ export type TsGameMeta = {
   offeredOur?: number; // 献上点(Satta側の欄)
   offeredOpp?: number; // 献上点(相手側の欄)
   comments?: string[]; // コメント5問
+  commentsAuto?: boolean[]; // コメントごとに、成績から自動で作った文のままか(true)、人が書き直したか(false)
   batOrder?: string[]; // 当日の打順(選手id)。オーダーから並べ替え・追加・削除したときに保存
   pitOrder?: string[]; // 当日の登板順(選手id)
   sent?: { at: string; parts: string[]; ok: boolean; note?: string }[];

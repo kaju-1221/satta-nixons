@@ -109,7 +109,7 @@ export default async function LineupSharePage({
       {/* スターティング・オーダー */}
       <section>
         <h2 className="text-base sm:text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
-          ⚾ スターティング・オーダー(
+          スターティング・オーダー(
           {g.batting_mode === "nine" ? "9人打ち" : "全員打ち"})
         </h2>
         <div className="pawapro-panel p-2 sm:p-3">
@@ -169,7 +169,7 @@ export default async function LineupSharePage({
       {pitcherRows.length > 0 && (
         <section>
           <h2 className="text-base sm:text-lg font-extrabold text-[var(--pawapro-navy)] mb-2">
-            🎯 投手起用
+            投手起用
           </h2>
           <div className="pawapro-panel p-2 sm:p-3">
             <table className="w-full text-xs sm:text-sm table-fixed">

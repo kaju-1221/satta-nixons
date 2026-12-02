@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   TS_COMMENT_MIN,
@@ -18,14 +18,17 @@ import {
 } from "@/lib/ts-league/codes";
 import {
   previewTsLeague,
+  saveScoreMeta,
   saveScorebook,
   saveTsMeta,
   sendToTsLeague,
   updateOrder,
+  type AutoComments,
   type OrderOp,
   type SendResult,
 } from "@/lib/actions/ts-league";
 import { saveInningsScore } from "@/lib/actions/stats";
+import { buildAutoComments } from "@/lib/ts-league/comment";
 import type { BuildResult, PartKey } from "@/lib/ts-league/build";
 import type { InningsScore } from "@/lib/types";
 
@@ -33,6 +36,7 @@ type PlayerOpt = { id: string; name: string; pos: number; order: number | null }
 
 type Props = {
   gameId: string;
+  opponent: string | null;
   players: PlayerOpt[];
   initialBatters: Record<string, TsBatterData>;
   initialPitchers: Record<string, TsPitcherData>;
@@ -70,7 +74,7 @@ const PIT_FIELDS: { key: "runs" | "er" | "so" | "bb" | "hbp" | "hits" | "hr" | "
 
 const outsLabel = (outs: number) => `${Math.floor(outs / 3)}回${outs % 3 ? ` ${outs % 3}/3` : ""}`;
 
-export default function TsScorebook({ gameId, players, initialBatters, initialPitchers, initialBatOrder, initialPitOrder, meta, innings }: Props) {
+export default function TsScorebook({ gameId, opponent, players, initialBatters, initialPitchers, initialBatOrder, initialPitOrder, meta, innings }: Props) {
   const router = useRouter();
   const byId = new Map(players.map((p) => [p.id, p]));
 
@@ -115,6 +119,8 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   const [offOur, setOffOur] = useState<number>(meta.offeredOur ?? 0);
   const [offOpp, setOffOpp] = useState<number>(meta.offeredOpp ?? 0);
   const [comments, setComments] = useState<string[]>(() => Array.from({ length: 5 }, (_, i) => meta.comments?.[i] ?? ""));
+  // true = 成績から自動で作った文のまま(成績が変わるたびに作り直す)、false = 人が書きかえた(自動で上書きしない)
+  const [autoCmt, setAutoCmt] = useState<boolean[]>(() => Array.from({ length: 5 }, (_, i) => meta.commentsAuto?.[i] ?? !(meta.comments?.[i] ?? "").trim()));
   const [metaMsg, setMetaMsg] = useState("");
 
   // ---------- ⑤ 送信 ----------
@@ -136,6 +142,26 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   const setB = (pid: string, patch: Partial<TsBatterData>) => setBat((prev) => ({ ...prev, [pid]: { ...prev[pid], ...patch } }));
   const setP = (pid: string, patch: Partial<TsPitcherData>) => setPit((prev) => ({ ...prev, [pid]: { ...prev[pid], ...patch } }));
   const msg = (key: string, text: string) => setRowMsg((m) => ({ ...m, [key]: text }));
+
+  // ---------- 試合コメントの自動作成(成績・スコアが変わるたびに、その場で作り直す) ----------
+  const generated = useMemo(() => buildAutoComments({
+    opponent,
+    innings: played,
+    our,
+    opp,
+    batters: batOrder.filter((id) => bat[id] && byId.has(id)).map((id) => ({ name: byId.get(id)!.name, pas: bat[id].pas, runs: bat[id].runs, sb: bat[id].sb, err: bat[id].err, rbiTotal: bat[id].rbiTotal })),
+    pitchers: pitOrder.filter((id) => pit[id] && byId.has(id)).map((id) => ({ name: byId.get(id)!.name, ...pit[id] })),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [opponent, played, our, opp, batOrder, bat, pitOrder, pit]);
+  const shownComments = comments.map((c, i) => (autoCmt[i] && generated[i] ? generated[i] : c));
+
+  /** 保存のあとにサーバーが作り直したコメントを取り込む(ほかの人が書きかえた欄はその文に合わせる) */
+  function takeComments(r: AutoComments) {
+    if (!r.comments) return;
+    const sc = r.comments, sa = r.commentsAuto ?? [];
+    setComments((c) => c.map((x, i) => (autoCmt[i] ? sc[i] ?? x : x)));
+    setAutoCmt((a) => a.map((x, i) => (x && sa[i] === false ? false : x)));
+  }
 
   /**
    * 並び(打順・登板順)を1操作ずつサーバーで変える。サーバーが最新の並びに当てて返すので、
@@ -213,15 +239,15 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   async function saveBatter(pid: string) {
     setBusy(true); msg(`b:${pid}`, "保存中…");
     const r = await saveScorebook(gameId, { batters: [{ player_id: pid, data: bat[pid] }], pitchers: [] });
-    msg(`b:${pid}`, r.ok ? "✅ 保存しました" : r.message);
-    if (r.ok) { setBatSaved((s) => new Set(s).add(pid)); setOpenBat(null); }
+    msg(`b:${pid}`, r.ok ? "保存しました" : r.message);
+    if (r.ok) { setBatSaved((s) => new Set(s).add(pid)); setOpenBat(null); takeComments(r); }
     setBusy(false); setPreview(null);
   }
   async function savePitcher(pid: string) {
     setBusy(true); msg(`p:${pid}`, "保存中…");
     const r = await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: { ...pit[pid], order: pitOrder.indexOf(pid) + 1 } }] });
-    msg(`p:${pid}`, r.ok ? "✅ 保存しました" : r.message);
-    if (r.ok) { setPitSaved((s) => new Set(s).add(pid)); setOpenPit(null); }
+    msg(`p:${pid}`, r.ok ? "保存しました" : r.message);
+    if (r.ok) { setPitSaved((s) => new Set(s).add(pid)); setOpenPit(null); takeComments(r); }
     setBusy(false); setPreview(null);
   }
 
@@ -236,14 +262,16 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
       fd.set(`opp_inning_${i}`, String(i <= played ? opp[i] ?? 0 : 0));
     }
     await saveInningsScore(fd);
-    const r = await saveTsMeta(gameId, { ourFirst, innings: played });
-    setScoreMsg(r.ok ? `✅ ${new Date().toLocaleTimeString("ja-JP")} に保存しました` : r.message);
+    const r = await saveScoreMeta(gameId, { ourFirst, innings: played });
+    setScoreMsg(r.ok ? `${new Date().toLocaleTimeString("ja-JP")} に保存しました` : r.message);
+    if (r.ok) takeComments(r);
     setPreview(null);
   }
 
   async function saveMeta() {
     setMetaMsg("保存中…");
-    const r = await saveTsMeta(gameId, { offeredOur: offOur, offeredOpp: offOpp, comments });
+    const r = await saveTsMeta(gameId, { offeredOur: offOur, offeredOpp: offOpp, comments: shownComments, commentsAuto: autoCmt });
+    if (r.ok) setComments(shownComments);
     setMetaMsg(r.message);
     setPreview(null);
   }
@@ -280,7 +308,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
   return (
     <div className="space-y-8">
       {/* ① 打者成績 */}
-      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">① 打者成績(打順どおり)</h2>
         <p className="text-sm text-zinc-600">自分の名前をタップすると入力欄が開きます。各回の打席の結果と、その打席の<b>打点</b>を選んで「保存」を押してください。打数・安打は自動で数えます。</p>
         {batOrder.length === 0 && <p className="text-sm font-bold text-amber-700">オーダーがまだ作られていません。下の「＋ 打者を追加」から入れるか、先にオーダーを作ってください。</p>}
@@ -299,7 +327,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                     <span className="block truncate">{p.name}<span className="ml-2 text-xs font-bold opacity-70">{TS_POSITION_LABEL[d.pos] ?? ""}{d.sub ? `・${TS_SUB_LABEL[d.sub]}` : ""}</span></span>
                     <span className="block text-xs font-bold opacity-80">
                       {s.pa ? `${s.ab}打数 ${s.hits}安打 ${rbi}打点` : batSaved.has(pid) ? "打席なし" : "未入力(タップして入力)"}
-                      {batSaved.has(pid) ? " ✅" : ""}
+                      {batSaved.has(pid) ? "・入力済み" : ""}
                     </span>
                   </button>
                   <div className="flex flex-col sm:flex-row gap-1 shrink-0">
@@ -323,54 +351,42 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                         </select>
                       </label>
                     </div>
-                    <table className="text-sm">
-                      <thead>
-                        <tr className="text-xs text-zinc-500">
-                          <th className="text-left pr-2 py-1">回</th>
-                          <th className="text-left pr-2">打席の結果</th>
-                          <th className="text-left">打点</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {INNS.map((inn) => {
-                          const cells: (0 | 1)[] = second[`${pid}:${inn}`] ? [0, 1] : [0];
-                          return cells.map((seq) => {
-                            const pa = d.pas.find((x) => x.inning === inn && x.seq === seq);
-                            return (
-                              <tr key={`${inn}-${seq}`} className={seq ? "" : "border-t border-zinc-100"}>
-                                <td className="pr-2 py-1 font-bold whitespace-nowrap text-zinc-700">{seq ? "" : `${inn}回`}</td>
-                                <td className="pr-2 py-1">
-                                  <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の結果`} value={pa?.code ?? 0}
-                                    onChange={(e) => setPa(pid, inn, seq, { code: Number(e.target.value) })}
-                                    className={`${sel} w-[120px] ${pa?.code ? "bg-amber-50" : ""}`}>
-                                    <option value={0}>{seq ? "2打席目 -" : "-"}</option>
-                                    {TS_RESULT_GROUPS.map((g) => (
-                                      <optgroup key={g.label} label={g.label}>
-                                        {g.codes.map((c) => <option key={c} value={c}>{TS_RESULT_LABELS[c]}</option>)}
-                                      </optgroup>
-                                    ))}
+                    <div className="text-sm">
+                      <p className="text-xs font-bold text-zinc-500 pb-1">回ごとの打席の結果と打点</p>
+                      {INNS.map((inn) => {
+                        const cells: (0 | 1)[] = second[`${pid}:${inn}`] ? [0, 1] : [0];
+                        return cells.map((seq) => {
+                          const pa = d.pas.find((x) => x.inning === inn && x.seq === seq);
+                          return (
+                            <div key={`${inn}-${seq}`} className={`flex flex-wrap items-center gap-x-2 gap-y-1 py-1 ${seq ? "" : "border-t border-zinc-100"}`}>
+                              <span className="w-8 shrink-0 font-bold text-zinc-700">{seq ? "" : `${inn}回`}</span>
+                              <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の結果`} value={pa?.code ?? 0}
+                                onChange={(e) => setPa(pid, inn, seq, { code: Number(e.target.value) })}
+                                className={`${sel} w-28 ${pa?.code ? "bg-amber-50" : ""}`}>
+                                <option value={0}>{seq ? "2打席目 -" : "-"}</option>
+                                {TS_RESULT_GROUPS.map((g) => (
+                                  <optgroup key={g.label} label={g.label}>
+                                    {g.codes.map((c) => <option key={c} value={c}>{TS_RESULT_LABELS[c]}</option>)}
+                                  </optgroup>
+                                ))}
+                              </select>
+                              {pa?.code ? (
+                                <label className="inline-flex items-center gap-1 rounded border-2 border-zinc-300 pl-2 bg-white">
+                                  <span className="text-xs font-extrabold text-[var(--pawapro-navy)]">打点</span>
+                                  <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の打点`} value={pa.rbi}
+                                    onChange={(e) => setPa(pid, inn, seq, { rbi: Number(e.target.value) })} className="py-1.5 pr-1 text-sm font-bold bg-transparent">
+                                    {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}点</option>)}
                                   </select>
-                                </td>
-                                <td className="py-1 whitespace-nowrap">
-                                  {pa?.code ? (
-                                    <label className="inline-flex items-center gap-1 rounded border-2 border-zinc-300 pl-2 bg-white">
-                                      <span className="text-xs font-extrabold text-[var(--pawapro-navy)]">打点</span>
-                                      <select aria-label={`${p.name} ${inn}回 ${seq + 1}打席目の打点`} value={pa.rbi}
-                                        onChange={(e) => setPa(pid, inn, seq, { rbi: Number(e.target.value) })} className="py-1.5 pr-1 text-sm font-bold bg-transparent">
-                                        {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}点</option>)}
-                                      </select>
-                                    </label>
-                                  ) : null}
-                                  {!seq && !second[`${pid}:${inn}`] && pa?.code ? (
-                                    <button type="button" onClick={() => setSecond((m) => ({ ...m, [`${pid}:${inn}`]: true }))} className="ml-2 text-xs text-zinc-500 underline">＋同じ回の2打席目</button>
-                                  ) : null}
-                                </td>
-                              </tr>
-                            );
-                          });
-                        })}
-                      </tbody>
-                    </table>
+                                </label>
+                              ) : null}
+                              {!seq && !second[`${pid}:${inn}`] && pa?.code ? (
+                                <button type="button" onClick={() => setSecond((m) => ({ ...m, [`${pid}:${inn}`]: true }))} className="text-xs text-zinc-500 underline">＋同じ回の2打席目</button>
+                              ) : null}
+                            </div>
+                          );
+                        });
+                      })}
+                    </div>
                     <div className="flex flex-wrap gap-3">
                       {BAT_EXTRA.map(({ key, label }) => (
                         <label key={key} className="text-sm font-bold text-zinc-700 flex flex-col">
@@ -387,7 +403,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                     </div>
                     <p className="text-sm font-bold text-zinc-700">この試合：{s.ab}打数 {s.hits}安打 {rbi}打点</p>
                     <div className="flex items-center gap-3 flex-wrap">
-                      <button type="button" onClick={() => saveBatter(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">💾 {p.name} の成績を保存</button>
+                      <button type="button" onClick={() => saveBatter(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">{p.name} の成績を保存</button>
                       <button type="button" onClick={() => setOpenBat(null)} className="text-sm underline text-zinc-600">閉じる</button>
                       {rowMsg[`b:${pid}`] && <span className="text-sm font-bold text-zinc-700">{rowMsg[`b:${pid}`]}</span>}
                     </div>
@@ -398,8 +414,8 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
           })}
         </ol>
         <div className="flex items-center gap-2 flex-wrap">
-          <select value="" onChange={(e) => { void addBatter(e.target.value); }} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="打者を追加">
-            <option value="">＋ 打者を追加(スタメン変更・代打・代走・助っ人など)</option>
+          <select value="" onChange={(e) => { void addBatter(e.target.value); }} className="w-full sm:w-auto max-w-full rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="打者を追加">
+            <option value="">＋ 打者を追加(代打・代走・助っ人など)</option>
             {notInBat.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <span className="text-xs text-zinc-500">チーム合計：安打{totalSum.h}・打点{totalSum.rbi}・得点{totalSum.runs}</span>
@@ -408,7 +424,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
       </section>
 
       {/* ② 投手成績 */}
-      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">② 投手成績(登板順)</h2>
         <p className="text-sm text-zinc-600">オーダーで決めた登板順に並んでいます。投げた人は名前をタップして入力し「保存」を押してください。</p>
         {pitOrder.length === 0 && <p className="text-sm font-bold text-amber-700">オーダーで投手が決まっていません。下の「＋ 投手を追加」から入れてください。</p>}
@@ -425,7 +441,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                     <span className="block truncate">{p.name}</span>
                     <span className="block text-xs font-bold opacity-80">
                       {pitSaved.has(pid) || d.outs ? `${outsLabel(d.outs)} 失点${d.runs} 自責${d.er} 奪三振${d.so}${d.decision ? ` ${d.decision}` : ""}` : "未入力(タップして入力)"}
-                      {pitSaved.has(pid) ? " ✅" : ""}
+                      {pitSaved.has(pid) ? "・入力済み" : ""}
                     </span>
                   </button>
                   <div className="flex flex-col sm:flex-row gap-1 shrink-0">
@@ -468,7 +484,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                       </label>
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
-                      <button type="button" onClick={() => savePitcher(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">💾 {p.name} の投手成績を保存</button>
+                      <button type="button" onClick={() => savePitcher(pid)} disabled={busy} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-50">{p.name} の投手成績を保存</button>
                       <button type="button" onClick={() => setOpenPit(null)} className="text-sm underline text-zinc-600">閉じる</button>
                       {rowMsg[`p:${pid}`] && <span className="text-sm font-bold text-zinc-700">{rowMsg[`p:${pid}`]}</span>}
                     </div>
@@ -478,7 +494,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
             );
           })}
         </ol>
-        <select value="" onChange={(e) => { void addPitcher(e.target.value); }} className="rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="投手を追加">
+        <select value="" onChange={(e) => { void addPitcher(e.target.value); }} className="w-full sm:w-auto max-w-full rounded border-2 border-zinc-300 px-2 py-2 text-sm font-bold bg-white" aria-label="投手を追加">
           <option value="">＋ 投手を追加(登板順の最後に入ります)</option>
           {notInPit.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
@@ -486,7 +502,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
       </section>
 
       {/* ③ スコア(9回まで) */}
-      <section className="pawapro-panel p-3 sm:p-4 space-y-3">
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">③ スコア(1〜9回)</h2>
         <p className="text-sm text-zinc-600">1〜9回の得点を入れて保存してください。スカイツリーグの「試合結果」の1〜9回の欄にそのまま入ります(「何回まで行ったか」より後ろの回は空欄で送ります)。</p>
         <div className="flex flex-wrap gap-4 items-end">
@@ -514,7 +530,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
               <tr>
                 <th className="px-2 py-1 text-left text-sm">回</th>
                 {INNS.map((i) => <th key={i} className={`px-1 py-1 text-center text-sm font-bold ${i > played ? "text-zinc-300" : ""}`}>{i}</th>)}
-                <th className="px-3 py-1 text-center text-sm font-extrabold">計</th>
+                <th className="px-2 py-1 text-center text-sm font-extrabold">計</th>
               </tr>
             </thead>
             <tbody>
@@ -528,23 +544,23 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                     <td key={i} className="px-0.5 py-1">
                       <input type="number" min={0} inputMode="numeric" value={state[i] ?? 0} aria-label={`${label} ${i}回の得点`}
                         onChange={(e) => { set((p) => ({ ...p, [i]: Number(e.target.value) || 0 })); if (i > played) setPlayed(i); }}
-                        className={`w-11 text-center rounded border-2 border-zinc-300 px-0.5 py-1 font-bold tabular-nums ${i > played ? "opacity-50" : ""}`} />
+                        className={`w-9 text-center rounded border-2 border-zinc-300 px-0 py-1 font-bold tabular-nums ${i > played ? "opacity-50" : ""}`} />
                     </td>
                   ))}
-                  <td className="px-3 py-1 text-center bignum text-2xl">{total}</td>
+                  <td className="px-2 py-1 text-center bignum text-2xl">{total}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <button type="button" onClick={saveScore} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg">💾 スコアを保存</button>
+          <button type="button" onClick={saveScore} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg">スコアを保存</button>
           {scoreMsg && <span className="text-sm font-bold text-zinc-700">{scoreMsg}</span>}
         </div>
       </section>
 
       {/* ④ 試合情報 */}
-      <section className="pawapro-panel p-4 space-y-4">
+      <section className="pawapro-panel p-3 sm:p-4 space-y-4 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">④ 試合情報(献上点・コメント)</h2>
         <div className="flex flex-wrap gap-4 items-end">
           <label className="block">
@@ -559,33 +575,41 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
         <p className="text-xs text-zinc-500">献上点は、助っ人制度で相手チームに渡す点(1名3点)。</p>
         <div className="space-y-3">
           <h3 className="text-sm font-extrabold text-zinc-700">試合コメント(5問・各{TS_COMMENT_MIN}以上。改行は2と数えます)</h3>
+          <p className="text-xs text-zinc-600">みんなの成績とスコアが入るたびに、5問の文を自動で作ります(どの回に何点入ったか、連打やタイムリーを打った人、投手の投球回と失点などから)。直したい欄は書きかえて「試合情報を保存」を押してください。書きかえた欄は自動で上書きしません。</p>
           {TS_COMMENT_QUESTIONS.map((q, i) => (
-            <label key={i} className="block">
-              <span className="text-sm font-bold text-zinc-700">{i + 1}. {q}</span>
-              <textarea value={comments[i]} onChange={(e) => setComments((c) => c.map((x, j) => (j === i ? e.target.value : x)))} rows={2}
-                className="mt-1 w-full rounded-lg border-2 border-zinc-300 px-3 py-2 text-sm" />
-              <span className={`text-xs font-bold ${tsCommentLength(comments[i]) >= TS_COMMENT_MIN ? "text-emerald-700" : "text-amber-700"}`}>
-                {tsCommentLength(comments[i])} / {TS_COMMENT_MIN}
-              </span>
-            </label>
+            <div key={i}>
+              <label htmlFor={`cmt-${i}`} className="text-sm font-bold text-zinc-700">{i + 1}. {q}</label>
+              <textarea id={`cmt-${i}`} value={shownComments[i]} rows={3}
+                onChange={(e) => { const v = e.target.value; setComments(shownComments.map((x, j) => (j === i ? v : x))); setAutoCmt((a) => a.map((x, j) => (j === i ? false : x))); }}
+                className="mt-1 block w-full max-w-full rounded-lg border-2 border-zinc-300 px-3 py-2 text-sm" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={`text-xs font-bold ${tsCommentLength(shownComments[i]) >= TS_COMMENT_MIN ? "text-emerald-700" : "text-amber-700"}`}>
+                  {tsCommentLength(shownComments[i])} / {TS_COMMENT_MIN}
+                </span>
+                {autoCmt[i] && generated[i] ? <span className="text-xs font-bold text-zinc-500">成績から自動で作った文</span> : null}
+                {!autoCmt[i] && generated[i] ? (
+                  <button type="button" onClick={() => setAutoCmt((a) => a.map((x, j) => (j === i ? true : x)))} className="text-xs text-zinc-600 underline">成績から作った文に戻す</button>
+                ) : null}
+              </div>
+            </div>
           ))}
         </div>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={saveMeta} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg">💾 試合情報を保存</button>
+          <button type="button" onClick={saveMeta} className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg">試合情報を保存</button>
           {metaMsg && <span className="text-sm font-bold text-zinc-700">{metaMsg}</span>}
         </div>
       </section>
 
       {/* ⑤ 送信 */}
-      <section className="pawapro-panel p-4 space-y-3">
+      <section className="pawapro-panel p-3 sm:p-4 space-y-3 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">⑤ スカイツリーグに送る</h2>
         <p className="text-sm text-zinc-600">全員の入力とスコア・試合情報を保存してから「送る内容を確認」を押すと、スカイツリーグの編集画面と同じ形で中身を確認できます(この時点ではスカイツリーグは変わりません)。</p>
         <button type="button" onClick={check} disabled={checking} className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-5 py-2 rounded-lg disabled:opacity-50">
-          {checking ? "スカイツリーグを確認中…(10〜20秒)" : "🔍 送る内容を確認"}
+          {checking ? "スカイツリーグを確認中…(10〜20秒)" : "送る内容を確認"}
         </button>
         {preview && (
           <div className="space-y-4">
-            {preview.errors.map((e, i) => <p key={i} className="text-sm font-bold text-red-700">⚠ {e}</p>)}
+            {preview.errors.map((e, i) => <p key={i} className="text-sm font-bold text-red-700">{e}</p>)}
             {preview.tsGame && <p className="text-xs text-zinc-500">スカイツリーグの試合：{preview.tsGame.text}</p>}
             {preview.parts.map((p) => (
               <div key={p.key} className="border-2 border-zinc-200 rounded-lg p-3 space-y-2">
@@ -594,7 +618,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
                   {p.label}
                   {p.errors.length ? <span className="text-xs text-red-700">送れません</span> : <span className="text-xs text-emerald-700">送れます</span>}
                 </label>
-                {p.errors.map((e, i) => <p key={i} className="text-sm text-red-700">⚠ {e}</p>)}
+                {p.errors.map((e, i) => <p key={i} className="text-sm text-red-700">{e}</p>)}
                 {p.warnings.map((e, i) => <p key={i} className="text-sm text-amber-700">・{e}</p>)}
                 <div className="overflow-x-auto">
                   <table className="text-xs min-w-max">
@@ -607,7 +631,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
             {preview.parts.length > 0 && (
               <button type="button" onClick={send} disabled={busy || preview.parts.filter((p) => parts[p.key]).some((p) => p.errors.length)}
                 className="bg-red-600 text-white font-extrabold px-5 py-2.5 rounded-lg disabled:opacity-40">
-                ⚾ チェックした画面をスカイツリーグに送る
+                チェックした画面をスカイツリーグに送る
               </button>
             )}
           </div>
@@ -615,7 +639,7 @@ export default function TsScorebook({ gameId, players, initialBatters, initialPi
         {sendRes && (
           <div className={`rounded-lg p-3 ${sendRes.ok ? "bg-emerald-50" : "bg-red-50"}`}>
             <p className="font-extrabold">{sendRes.message}</p>
-            {sendRes.parts.map((p) => <p key={p.key} className="text-sm">{p.ok ? "✅" : "⚠"} {p.label}：{p.note}</p>)}
+            {sendRes.parts.map((p) => <p key={p.key} className="text-sm">{p.ok ? "成功" : "失敗"}｜{p.label}：{p.note}</p>)}
           </div>
         )}
       </section>

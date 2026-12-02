@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
         await supabase.from("notifications").insert({
           user_id: null,
           type: "recruitment",
-          title: `🔔 ${r.game_date}(土) 対戦募集: ${r.posting_team ?? "?"}`,
+          title: `${r.game_date}(土) 対戦募集: ${r.posting_team ?? "?"}`,
           body: `${r.field ?? ""} ${r.start_time ?? ""}\n${r.detail.slice(0, 100)}`,
           link_url: `${publicEnv.siteUrl}/recruitments`,
         });
@@ -93,9 +93,9 @@ export async function GET(req: NextRequest) {
         const md = r.game_date.slice(5).replace("-", "/");
         const time = r.start_time ? ` ${r.start_time}〜` : "";
         const place = [r.ward, r.field].filter(Boolean).join(" ");
-        return `📅 ${md}(土)${time}\n⚾ ${r.posting_team ?? "?"}${place ? `\n📍 ${place}` : ""}`;
+        return `${md}(土)${time}\n${r.posting_team ?? "?"}${place ? `\n${place}` : ""}`;
       });
-      const header = `🔔 新しい土曜の対戦募集 (${newSaturdayRecruitments.length} 件)`;
+      const header = `新しい土曜の対戦募集 (${newSaturdayRecruitments.length} 件)`;
       const text = `${header}\n\n${lines.join("\n\n")}\n\n${TS_TEAM_MAIN_URL}`;
       await sendLineText(text);
       result.line.sent = newSaturdayRecruitments.length;

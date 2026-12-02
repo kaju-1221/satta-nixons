@@ -8,6 +8,7 @@ import {
   type TsGameMeta,
   type TsPitcherData,
 } from "@/lib/ts-league/codes";
+import { buildAutoComments } from "@/lib/ts-league/comment";
 import { loadAndBuild, PART_INFO, type BuildResult, type PartKey } from "@/lib/ts-league/build";
 import { tsListGames, tsLogin, tsOpenEditForm, tsSubmit } from "@/lib/ts-league/client";
 
@@ -26,7 +27,7 @@ export type ScorebookPayload = {
  * スカイツリーグ用の細かいデータは game_stats.raw_form に入れ、打数・安打などの合計は今までの列にも書く
  * (ホームページの成績表やランキングはこれまでどおり動く)。
  */
-export async function saveScorebook(gameId: string, payload: ScorebookPayload): Promise<{ ok: boolean; message: string }> {
+export async function saveScorebook(gameId: string, payload: ScorebookPayload): Promise<{ ok: boolean; message: string } & AutoComments> {
   if (!gameId) return { ok: false, message: "試合がわかりません" };
   const supabase = getSupabaseServerClient();
   const ids = [...new Set([...payload.batters.map((b) => b.player_id), ...payload.pitchers.map((p) => p.player_id)])];
@@ -74,8 +75,75 @@ export async function saveScorebook(gameId: string, payload: ScorebookPayload): 
     const { error } = await supabase.from("game_stats").upsert(records, { onConflict: "game_id,player_id" });
     if (error) return { ok: false, message: `保存に失敗しました：${error.message}` };
   }
+  const auto = await refreshAutoComments(gameId);
   paths(gameId);
-  return { ok: true, message: `${records.length}人分を保存しました` };
+  return { ok: true, message: `${records.length}人分を保存しました`, ...auto };
+}
+
+export type AutoComments = { comments?: string[]; commentsAuto?: boolean[] };
+
+/** コメント i が「自動で作った文のまま」か(人が書いた文は上書きしない) */
+const isAutoSlot = (meta: TsGameMeta, i: number) => meta.commentsAuto?.[i] === true || !(meta.comments?.[i] ?? "").trim();
+
+/**
+ * 保存されている成績・スコアから試合コメント5問の下書きを作り直し、自動の欄だけ書きかえる。
+ * 成績やスコアを保存するたびに呼ぶ(誰が入れても、最新の全員分の成績で作り直す)。
+ */
+export async function refreshAutoComments(gameId: string): Promise<AutoComments> {
+  const supabase = getSupabaseServerClient();
+  const [{ data: game }, { data: players }, { data: stats }, { data: innings }, { data: lineups }] = await Promise.all([
+    supabase.from("games").select("opponent_name, ts_meta").eq("id", gameId).maybeSingle(),
+    supabase.from("players").select("id, name"),
+    supabase.from("game_stats").select("player_id, raw_form").eq("game_id", gameId),
+    supabase.from("innings_score").select("inning, our_score, opp_score").eq("game_id", gameId),
+    supabase.from("lineups").select("player_id, batting_order").eq("game_id", gameId),
+  ]);
+  const g = game as { opponent_name: string | null; ts_meta?: TsGameMeta } | null;
+  if (!g || !("ts_meta" in g)) return {};
+  const meta: TsGameMeta = g.ts_meta ?? {};
+  const slots = [0, 1, 2, 3, 4].filter((i) => isAutoSlot(meta, i));
+  if (!slots.length) return { comments: meta.comments, commentsAuto: meta.commentsAuto };
+
+  const nameOf = new Map(((players as { id: string; name: string }[] | null) ?? []).map((p) => [p.id, p.name]));
+  const rows = (stats as { player_id: string; raw_form: { ts?: TsBatterData; ts_p?: TsPitcherData } | null }[] | null) ?? [];
+  const batBy = new Map(rows.filter((r) => r.raw_form?.ts).map((r) => [r.player_id, r.raw_form!.ts!]));
+  const pitBy = new Map(rows.filter((r) => r.raw_form?.ts_p).map((r) => [r.player_id, r.raw_form!.ts_p!]));
+  const lineupOrder = ((lineups as { player_id: string; batting_order: number | null }[] | null) ?? [])
+    .filter((l) => l.batting_order != null).sort((a, b) => (a.batting_order ?? 0) - (b.batting_order ?? 0)).map((l) => l.player_id);
+  const baseBat = meta.batOrder?.length ? meta.batOrder : lineupOrder;
+  const batIds = [...baseBat.filter((id) => batBy.has(id)), ...[...batBy.keys()].filter((id) => !baseBat.includes(id))];
+  const basePit = meta.pitOrder ?? [];
+  const pitIds = [...basePit.filter((id) => pitBy.has(id)), ...[...pitBy.keys()].filter((id) => !basePit.includes(id)).sort((a, b) => pitBy.get(a)!.order - pitBy.get(b)!.order)];
+
+  const inn = (innings as { inning: number; our_score: number; opp_score: number }[] | null) ?? [];
+  const paMax = Math.max(0, ...[...batBy.values()].flatMap((d) => d.pas.map((p) => p.inning)), ...inn.map((x) => x.inning));
+  const generated = buildAutoComments({
+    opponent: g.opponent_name,
+    innings: meta.innings || Math.max(paMax, 7),
+    our: Object.fromEntries(inn.map((x) => [x.inning, x.our_score])),
+    opp: Object.fromEntries(inn.map((x) => [x.inning, x.opp_score])),
+    batters: batIds.map((id) => { const d = batBy.get(id)!; return { name: nameOf.get(id) ?? "", pas: d.pas, runs: d.runs, sb: d.sb, err: d.err, rbiTotal: d.rbiTotal }; }),
+    pitchers: pitIds.map((id) => { const d = pitBy.get(id)!; return { name: nameOf.get(id) ?? "", outs: d.outs, runs: d.runs, er: d.er, so: d.so, bb: d.bb, hbp: d.hbp, hits: d.hits, decision: d.decision }; }),
+  });
+  if (!generated.some((t) => t)) return { comments: meta.comments, commentsAuto: meta.commentsAuto };
+
+  const comments = Array.from({ length: 5 }, (_, i) => meta.comments?.[i] ?? "");
+  const commentsAuto = Array.from({ length: 5 }, (_, i) => meta.commentsAuto?.[i] ?? !comments[i].trim());
+  for (const i of slots) { comments[i] = generated[i]; commentsAuto[i] = true; }
+  // 読んでから書くまでに人がコメントを保存していたら、その人の文を消さないように読み直して自動の欄だけ当てる
+  const { data: latest } = await supabase.from("games").select("ts_meta").eq("id", gameId).maybeSingle();
+  const now: TsGameMeta = (latest as { ts_meta?: TsGameMeta } | null)?.ts_meta ?? {};
+  const finalComments = Array.from({ length: 5 }, (_, i) => (isAutoSlot(now, i) ? comments[i] : now.comments?.[i] ?? ""));
+  const finalAuto = Array.from({ length: 5 }, (_, i) => (isAutoSlot(now, i) ? true : false));
+  await supabase.from("games").update({ ts_meta: { ...now, comments: finalComments, commentsAuto: finalAuto } }).eq("id", gameId);
+  return { comments: finalComments, commentsAuto: finalAuto };
+}
+
+/** スコアを保存したあとに呼ぶ(先攻・後攻と何回までを保存し、コメントの自動の欄を作り直す) */
+export async function saveScoreMeta(gameId: string, patch: Pick<TsGameMeta, "ourFirst" | "innings">): Promise<{ ok: boolean; message: string } & AutoComments> {
+  const r = await saveTsMeta(gameId, patch);
+  if (!r.ok) return r;
+  return { ...r, ...(await refreshAutoComments(gameId)) };
 }
 
 /** 先攻・後攻、イニング数、献上点、コメント5問を保存する(games.ts_meta) */

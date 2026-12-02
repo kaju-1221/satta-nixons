@@ -118,7 +118,7 @@ export default async function GameDetailPage({
             href={`/stats/ts/${g.id}`}
             className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] text-sm font-extrabold px-4 py-1.5 rounded hover:brightness-95"
           >
-            📝 成績入力
+            成績入力
           </Link>
           <Link
             href={`/schedule/${g.id}/edit`}

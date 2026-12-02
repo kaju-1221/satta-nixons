@@ -76,7 +76,7 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
   const lastSent = meta.sent?.[meta.sent.length - 1];
 
   return (
-    <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+    <main className="max-w-5xl mx-auto px-4 py-6 space-y-6 min-w-0 overflow-x-clip">
       <Link href={`/schedule/${g.id}`} className="text-sm text-[var(--pawapro-navy)] underline font-bold">← 試合詳細に戻る</Link>
       <header>
         <h1 className="bignum text-3xl mb-1">成績入力(スカイツリーグに反映)</h1>
@@ -97,6 +97,7 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
       )}
       <TsScorebook
         gameId={g.id}
+        opponent={g.opponent_name ?? null}
         players={playerOpts}
         initialBatters={initialBatters}
         initialPitchers={initialPitchers}

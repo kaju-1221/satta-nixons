@@ -37,7 +37,7 @@ export default function CopyButton({
       onClick={handle}
       className={`bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-4 py-2 rounded-lg hover:brightness-95 ${className}`}
     >
-      {copied ? "✅ コピーしました" : `📋 ${label}`}
+      {copied ? "コピーしました" : `${label}`}
     </button>
   );
 }

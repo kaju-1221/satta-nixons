@@ -270,7 +270,7 @@ export default function LineupEditor({
   return (
     <div className="space-y-4">
       <p className="text-xs text-zinc-500">
-        💡 行の左端 ⋮⋮ をドラッグするか ▲▼ ボタンで並び替えできます。✕ でオーダーから外せます
+        行の左端 ⋮⋮ をドラッグするか ▲▼ ボタンで並び替えできます。✕ でオーダーから外せます
       </p>
       {/* 選手の追加 */}
       <div className="pawapro-panel p-3 flex items-center gap-2 flex-wrap">
@@ -361,7 +361,7 @@ export default function LineupEditor({
       {/* 投手登板表 */}
       <div className="pawapro-panel p-4">
         <h3 className="text-base font-extrabold text-[var(--pawapro-navy)] mb-2">
-          🎯 投手起用 (行をドラッグ または ▲▼ で順序変更)
+          投手起用 (行をドラッグ または ▲▼ で順序変更)
         </h3>
         {pitcherRows.length === 0 ? (
           <p className="text-sm text-zinc-500">
@@ -416,12 +416,12 @@ export default function LineupEditor({
       <div className="flex items-center justify-end gap-3 flex-wrap">
         {dirty && (
           <span className="text-xs text-amber-700 font-bold">
-            ⚠ 選手の追加・削除はまだ保存されていません
+            選手の追加・削除はまだ保存されていません
           </span>
         )}
         {savedAt && !dirty && (
           <span className="text-xs text-emerald-700 font-bold">
-            ✅ {savedAt.toLocaleTimeString("ja-JP")} に保存
+            {savedAt.toLocaleTimeString("ja-JP")} に保存
           </span>
         )}
         <button
@@ -430,7 +430,7 @@ export default function LineupEditor({
           disabled={saving}
           className="bg-[var(--pawapro-navy)] text-white font-extrabold px-5 py-2 rounded-lg disabled:opacity-50"
         >
-          {saving ? "保存中..." : "💾 オーダーを保存"}
+          {saving ? "保存中..." : "オーダーを保存"}
         </button>
       </div>
     </div>
