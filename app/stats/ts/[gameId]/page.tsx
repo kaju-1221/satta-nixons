@@ -5,6 +5,7 @@ import TsScorebook from "@/components/TsScorebook";
 import { isManager } from "@/lib/lineup-generator";
 import { TS_POSITION, type TsBatterData, type TsGameMeta, type TsPitcherData } from "@/lib/ts-league/codes";
 import type { Game, InningsScore, Player } from "@/lib/types";
+import { LEGACY_COLS, toLegacy, type LegacyStat } from "@/lib/ts-league/legacy";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
   const [{ data: game }, { data: players }, { data: stats }, { data: lineups }, { data: innings }] = await Promise.all([
     supabase.from("games").select("*").eq("id", gameId).maybeSingle(),
     supabase.from("players").select("id, name, stats_json").order("name"),
-    supabase.from("game_stats").select("player_id, raw_form").eq("game_id", gameId),
+    supabase.from("game_stats").select(`player_id, raw_form, ${LEGACY_COLS}`).eq("game_id", gameId),
     supabase.from("lineups").select("player_id, batting_order, position, pitcher_order, innings_played").eq("game_id", gameId),
     supabase.from("innings_score").select("*").eq("game_id", gameId).order("inning"),
   ]);
@@ -54,16 +55,26 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
 
   const initialBatters: Record<string, TsBatterData> = {};
   const initialPitchers: Record<string, TsPitcherData> = {};
-  for (const s of (stats as { player_id: string; raw_form: { ts?: TsBatterData; ts_p?: TsPitcherData } | null }[] | null) ?? []) {
+  // 旧「成績入力」画面で入れた成績(打席ごとの記録がなく、合計と打席内容の文だけ)。消さずにそのまま見せる
+  const legacy: Record<string, LegacyStat> = {};
+  type StatRow = { player_id: string; raw_form: { ts?: TsBatterData; ts_p?: TsPitcherData } | null } & Record<string, unknown>;
+  for (const s of (stats as unknown as StatRow[] | null) ?? []) {
     if (!known.has(s.player_id)) continue;
     if (s.raw_form?.ts) initialBatters[s.player_id] = s.raw_form.ts;
     if (s.raw_form?.ts_p) initialPitchers[s.player_id] = s.raw_form.ts_p;
+    const l = toLegacy(s);
+    const bat = l?.bat && !s.raw_form?.ts ? l.bat : null;
+    const pit = l?.pit && !s.raw_form?.ts_p ? l.pit : null;
+    if (bat || pit) legacy[s.player_id] = { bat, pit };
   }
+  const legacyBat = Object.keys(legacy).filter((id) => legacy[id].bat);
+  const legacyPit = Object.keys(legacy).filter((id) => legacy[id].pit);
 
   // 当日の並び：このページで保存した並びがあればそれ、なければオーダーどおり(+ オーダー外で成績が入っている人を後ろに)
   // 保存した並びにいない人でも成績が入っていれば末尾に出す(入力が見えなくならないように)
   const savedBat = meta.batOrder?.length ? meta.batOrder.filter((id) => known.has(id)) : lineupBatOrder;
   const batOrder = [...savedBat, ...Object.keys(initialBatters).filter((id) => !savedBat.includes(id))];
+  for (const id of legacyBat) if (!batOrder.includes(id)) batOrder.push(id);
   const savedPit = meta.pitOrder?.length ? meta.pitOrder.filter((id) => known.has(id)) : lineupPitOrder;
   const pitOrder = [
         ...savedPit,
@@ -71,6 +82,7 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
           .filter((id) => !savedPit.includes(id))
           .sort((a, b) => initialPitchers[a].order - initialPitchers[b].order),
       ];
+  for (const id of legacyPit) if (!pitOrder.includes(id)) pitOrder.push(id);
 
   const inningsList = (innings as InningsScore[] | null) ?? [];
   const lastSent = meta.sent?.[meta.sent.length - 1];
@@ -105,6 +117,8 @@ export default async function TsLeaguePage({ params }: { params: Promise<{ gameI
         initialPitOrder={pitOrder}
         meta={meta}
         innings={inningsList}
+        legacy={legacy}
+        legacyComment={g.final_comment ?? null}
       />
     </main>
   );

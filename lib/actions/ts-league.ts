@@ -8,6 +8,7 @@ import {
   type TsGameMeta,
   type TsPitcherData,
 } from "@/lib/ts-league/codes";
+import { LEGACY_COLS, toLegacy } from "@/lib/ts-league/legacy";
 import { buildAutoComments } from "@/lib/ts-league/comment";
 import { loadAndBuild, PART_INFO, type BuildResult, type PartKey } from "@/lib/ts-league/build";
 import { tsListGames, tsLogin, tsOpenEditForm, tsSubmit } from "@/lib/ts-league/client";
@@ -31,14 +32,21 @@ export async function saveScorebook(gameId: string, payload: ScorebookPayload): 
   if (!gameId) return { ok: false, message: "試合がわかりません" };
   const supabase = getSupabaseServerClient();
   const ids = [...new Set([...payload.batters.map((b) => b.player_id), ...payload.pitchers.map((p) => p.player_id)])];
-  const { data: existing } = await supabase.from("game_stats").select("player_id, raw_form").eq("game_id", gameId);
-  const rawBy = new Map(((existing as { player_id: string; raw_form: Record<string, unknown> | null }[] | null) ?? []).map((r) => [r.player_id, r.raw_form ?? {}]));
+  const { data: existing } = await supabase.from("game_stats").select(`player_id, raw_form, ${LEGACY_COLS}`).eq("game_id", gameId);
+  type ExRow = { player_id: string; raw_form: Record<string, unknown> | null } & Record<string, unknown>;
+  const exRows = (existing as unknown as ExRow[] | null) ?? [];
+  const rawBy = new Map(exRows.map((r) => [r.player_id, r.raw_form ?? {}]));
+  const legacyBy = new Map(exRows.map((r) => [r.player_id, toLegacy(r)]));
 
   const records = ids.map((pid) => {
-    const b = payload.batters.find((x) => x.player_id === pid)?.data ?? null;
-    const p = payload.pitchers.find((x) => x.player_id === pid)?.data ?? null;
+    let b = payload.batters.find((x) => x.player_id === pid)?.data ?? null;
+    let p = payload.pitchers.find((x) => x.player_id === pid)?.data ?? null;
     const raw: Record<string, unknown> = { ...(rawBy.get(pid) ?? {}) };
     const hadBat = "ts" in raw, hadPit = "ts_p" in raw;
+    // 旧画面の成績しかない人に、打席なし・投球回なしの空の入力が来ても、旧画面の成績は上書きしない
+    const old = legacyBy.get(pid);
+    if (b && !hadBat && old?.bat && summarizeBatting(b.pas).pa === 0) b = null;
+    if (p && !hadPit && old?.pit && p.outs === 0) p = null;
     const touchBat = payload.batters.some((x) => x.player_id === pid);
     const touchPit = payload.pitchers.some((x) => x.player_id === pid);
     // 送られてきた側(打者 or 投手)だけを書きかえる。送られていない側は今のまま残す(ほかの人の入力を消さない)

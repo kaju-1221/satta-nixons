@@ -31,6 +31,7 @@ import { saveInningsScore } from "@/lib/actions/stats";
 import { buildAutoComments } from "@/lib/ts-league/comment";
 import type { BuildResult, PartKey } from "@/lib/ts-league/build";
 import type { InningsScore } from "@/lib/types";
+import { legacyBatLine, legacyPitLine, type LegacyStat } from "@/lib/ts-league/legacy";
 
 type PlayerOpt = { id: string; name: string; pos: number; order: number | null };
 
@@ -44,6 +45,10 @@ type Props = {
   initialPitOrder: string[];
   meta: TsGameMeta;
   innings: InningsScore[];
+  /** 旧「成績入力」画面で入れた成績(打席ごとの記録がないもの)。消さずに表示する */
+  legacy?: Record<string, LegacyStat>;
+  /** 旧画面で書いた試合コメント(games.final_comment) */
+  legacyComment?: string | null;
 };
 
 /** スコアの欄はスカイツリーグの試合結果画面と同じく9回まで */
@@ -74,9 +79,14 @@ const PIT_FIELDS: { key: "runs" | "er" | "so" | "bb" | "hbp" | "hits" | "hr" | "
 
 const outsLabel = (outs: number) => `${Math.floor(outs / 3)}回${outs % 3 ? ` ${outs % 3}/3` : ""}`;
 
-export default function TsScorebook({ gameId, opponent, players, initialBatters, initialPitchers, initialBatOrder, initialPitOrder, meta, innings }: Props) {
+export default function TsScorebook({ gameId, opponent, players, initialBatters, initialPitchers, initialBatOrder, initialPitOrder, meta, innings, legacy = {}, legacyComment = null }: Props) {
   const router = useRouter();
   const byId = new Map(players.map((p) => [p.id, p]));
+  // 旧画面の記録(打席を入れ直して保存したら、その人の分は新しい記録に置きかわる)
+  const [leg, setLeg] = useState<Record<string, LegacyStat>>(legacy);
+  const legacyCount = Object.keys(leg).length;
+  const dropLeg = (pid: string, side: "bat" | "pit") =>
+    setLeg((m) => { const cur = m[pid]; if (!cur) return m; const next = { ...cur, [side]: null }; const c = { ...m }; if (next.bat || next.pit) c[pid] = next; else delete c[pid]; return c; });
 
   // ---------- ① 打者 ----------
   const [batOrder, setBatOrder] = useState<string[]>(initialBatOrder);
@@ -202,7 +212,8 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
   const removeBatter = async (pid: string) => {
     const name = byId.get(pid)?.name ?? "";
     const had = batSaved.has(pid);
-    if (!window.confirm(`${name} さんを打者の一覧から外しますか？${had ? "\n入力済みの打撃成績も消えます。" : ""}`)) return;
+    const old = !had && leg[pid]?.bat;
+    if (!window.confirm(`${name} さんを打者の一覧から外しますか？${had ? "\n入力済みの打撃成績も消えます。" : old ? "\n旧画面で入れた成績は消えずに残ります(ページを開き直すと、また表示されます)。" : ""}`)) return;
     if (had) {
       // 成績の削除が成功してから並びを変える(失敗したら一覧に残して知らせる)
       const r = await saveScorebook(gameId, { batters: [{ player_id: pid, data: null }], pitchers: [] });
@@ -223,7 +234,8 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
   const removePitcher = async (pid: string) => {
     const name = byId.get(pid)?.name ?? "";
     const had = pitSaved.has(pid);
-    if (!window.confirm(`${name} さんを投手の一覧から外しますか？${had ? "\n入力済みの投手成績も消えます。" : ""}`)) return;
+    const old = !had && leg[pid]?.pit;
+    if (!window.confirm(`${name} さんを投手の一覧から外しますか？${had ? "\n入力済みの投手成績も消えます。" : old ? "\n旧画面で入れた成績は消えずに残ります(ページを開き直すと、また表示されます)。" : ""}`)) return;
     if (had) {
       const r = await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: null }] });
       if (!r.ok) { msg(`p:${pid}`, `外せませんでした：${r.message}`); return; }
@@ -237,17 +249,26 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
 
   // ----- 1人分の保存(ほかの人の入力は書きかえない) -----
   async function saveBatter(pid: string) {
+    // 旧画面の成績がある人は、打席を1つも入れずに保存すると0で上書きしてしまうので止める
+    if (leg[pid]?.bat && !batSaved.has(pid) && summarizeBatting(bat[pid].pas).pa === 0) {
+      msg(`b:${pid}`, "旧画面の成績を消さないよう、打席の結果を1つ以上入れてから保存してください");
+      return;
+    }
     setBusy(true); msg(`b:${pid}`, "保存中…");
     const r = await saveScorebook(gameId, { batters: [{ player_id: pid, data: bat[pid] }], pitchers: [] });
     msg(`b:${pid}`, r.ok ? "保存しました" : r.message);
-    if (r.ok) { setBatSaved((s) => new Set(s).add(pid)); setOpenBat(null); takeComments(r); }
+    if (r.ok) { setBatSaved((s) => new Set(s).add(pid)); setOpenBat(null); takeComments(r); dropLeg(pid, "bat"); }
     setBusy(false); setPreview(null);
   }
   async function savePitcher(pid: string) {
+    if (leg[pid]?.pit && !pitSaved.has(pid) && pit[pid].outs === 0) {
+      msg(`p:${pid}`, "旧画面の成績を消さないよう、投球回を入れてから保存してください");
+      return;
+    }
     setBusy(true); msg(`p:${pid}`, "保存中…");
     const r = await saveScorebook(gameId, { batters: [], pitchers: [{ player_id: pid, data: { ...pit[pid], order: pitOrder.indexOf(pid) + 1 } }] });
     msg(`p:${pid}`, r.ok ? "保存しました" : r.message);
-    if (r.ok) { setPitSaved((s) => new Set(s).add(pid)); setOpenPit(null); takeComments(r); }
+    if (r.ok) { setPitSaved((s) => new Set(s).add(pid)); setOpenPit(null); takeComments(r); dropLeg(pid, "pit"); }
     setBusy(false); setPreview(null);
   }
 
@@ -265,6 +286,24 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
     const r = await saveScoreMeta(gameId, { ourFirst, innings: played });
     setScoreMsg(r.ok ? `${new Date().toLocaleTimeString("ja-JP")} に保存しました` : r.message);
     if (r.ok) takeComments(r);
+    setPreview(null);
+  }
+
+  /** ④ 試合情報を自動で入力：成績とスコアから5問すべてを作り直して保存する(書きかえた欄も置きかえる) */
+  async function autoFillMeta() {
+    if (!generated.some((g) => g.trim())) {
+      setMetaMsg("まだ成績・スコアが入っていないため、文を作れません。①〜③を入れて保存してから押してください");
+      return;
+    }
+    const edited = autoCmt.some((a, i) => !a && (comments[i] ?? "").trim() && generated[i]);
+    if (edited && !window.confirm("手で書きかえた欄も、成績から作った文に置きかえます。よろしいですか？")) return;
+    const nextAuto = generated.map((g, i) => (g ? true : autoCmt[i]));
+    const nextComments = generated.map((g, i) => g || comments[i] || "");
+    setComments(nextComments);
+    setAutoCmt(nextAuto);
+    setMetaMsg("保存中…");
+    const r = await saveTsMeta(gameId, { offeredOur: offOur, offeredOpp: offOpp, comments: nextComments, commentsAuto: nextAuto });
+    setMetaMsg(r.ok ? "成績とスコアから試合情報を作って保存しました" : r.message);
     setPreview(null);
   }
 
@@ -311,6 +350,11 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
       <section className="pawapro-panel p-3 sm:p-4 space-y-3 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">① 打者成績(打順どおり)</h2>
         <p className="text-sm text-zinc-600">自分の名前をタップすると入力欄が開きます。各回の打席の結果と、その打席の<b>打点</b>を選んで「保存」を押してください。打数・安打は自動で数えます。</p>
+        {legacyCount > 0 && (
+          <p className="rounded-lg bg-amber-50 border-2 border-amber-200 p-2 text-sm font-bold text-zinc-800">
+            この試合は旧画面で入れた成績({legacyCount}人分)が残っています。名前の下に「旧画面の記録」と出ている人がそれです。消えてはいません。
+          </p>
+        )}
         {batOrder.length === 0 && <p className="text-sm font-bold text-amber-700">オーダーがまだ作られていません。下の「＋ 打者を追加」から入れるか、先にオーダーを作ってください。</p>}
         <ol className="space-y-2">
           {batOrder.map((pid, idx) => {
@@ -326,7 +370,7 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
                     className={`${nameBtn} ${open ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300 hover:bg-zinc-50"}`}>
                     <span className="block truncate">{p.name}<span className="ml-2 text-xs font-bold opacity-70">{TS_POSITION_LABEL[d.pos] ?? ""}{d.sub ? `・${TS_SUB_LABEL[d.sub]}` : ""}</span></span>
                     <span className="block text-xs font-bold opacity-80">
-                      {s.pa ? `${s.ab}打数 ${s.hits}安打 ${rbi}打点` : batSaved.has(pid) ? "打席なし" : "未入力(タップして入力)"}
+                      {s.pa ? `${s.ab}打数 ${s.hits}安打 ${rbi}打点` : batSaved.has(pid) ? "打席なし" : leg[pid]?.bat ? `旧画面の記録：${legacyBatLine(leg[pid].bat!)}` : "未入力(タップして入力)"}
                       {batSaved.has(pid) ? "・入力済み" : ""}
                     </span>
                   </button>
@@ -339,6 +383,14 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
                 {rowMsg[`b:${pid}`] && !open && <p className="px-3 pb-2 text-xs font-bold text-zinc-600">{rowMsg[`b:${pid}`]}</p>}
                 {open && (
                   <div className="border-t-2 border-zinc-100 p-3 space-y-3">
+                    {leg[pid]?.bat && !batSaved.has(pid) && (
+                      <div className="rounded-lg bg-amber-50 border-2 border-amber-200 p-2 text-sm">
+                        <p className="font-extrabold text-zinc-800">旧画面で入れた成績：{legacyBatLine(leg[pid].bat!)}</p>
+                        {leg[pid].bat!.detail && <p className="text-zinc-700">打席内容：{leg[pid].bat!.detail}</p>}
+                        {leg[pid].bat!.great && <p className="text-zinc-700">好プレー：{leg[pid].bat!.great}</p>}
+                        <p className="text-xs text-zinc-600 mt-1">この記録は残っています。下で回ごとに入れ直して保存すると、新しい記録に置きかわります(スカイツリーグに送るには入れ直しが必要です)。</p>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-3">
                       <label className="text-sm font-bold text-zinc-700">出場
                         <select value={d.sub} onChange={(e) => setB(pid, { sub: Number(e.target.value) })} className={`${sel} ml-1`}>
@@ -440,7 +492,7 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
                     className={`${nameBtn} ${open ? "bg-[var(--pawapro-navy)] text-white border-[var(--pawapro-navy)]" : "border-zinc-300 hover:bg-zinc-50"}`}>
                     <span className="block truncate">{p.name}</span>
                     <span className="block text-xs font-bold opacity-80">
-                      {pitSaved.has(pid) || d.outs ? `${outsLabel(d.outs)} 失点${d.runs} 自責${d.er} 奪三振${d.so}${d.decision ? ` ${d.decision}` : ""}` : "未入力(タップして入力)"}
+                      {pitSaved.has(pid) || d.outs ? `${outsLabel(d.outs)} 失点${d.runs} 自責${d.er} 奪三振${d.so}${d.decision ? ` ${d.decision}` : ""}` : leg[pid]?.pit ? `旧画面の記録：${legacyPitLine(leg[pid].pit!)}` : "未入力(タップして入力)"}
                       {pitSaved.has(pid) ? "・入力済み" : ""}
                     </span>
                   </button>
@@ -453,6 +505,12 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
                 {rowMsg[`p:${pid}`] && !open && <p className="px-3 pb-2 text-xs font-bold text-zinc-600">{rowMsg[`p:${pid}`]}</p>}
                 {open && (
                   <div className="border-t-2 border-zinc-100 p-3 space-y-3">
+                    {leg[pid]?.pit && !pitSaved.has(pid) && (
+                      <div className="rounded-lg bg-amber-50 border-2 border-amber-200 p-2 text-sm">
+                        <p className="font-extrabold text-zinc-800">旧画面で入れた成績：{legacyPitLine(leg[pid].pit!)}</p>
+                        <p className="text-xs text-zinc-600 mt-1">この記録は残っています。下で入れ直して保存すると、新しい記録に置きかわります。</p>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-3 items-end">
                       <label className="text-sm font-bold text-zinc-700 flex flex-col">
                         投球回
@@ -562,6 +620,16 @@ export default function TsScorebook({ gameId, opponent, players, initialBatters,
       {/* ④ 試合情報 */}
       <section className="pawapro-panel p-3 sm:p-4 space-y-4 min-w-0">
         <h2 className="text-lg font-extrabold text-[var(--pawapro-navy)]">④ 試合情報(献上点・コメント)</h2>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button type="button" onClick={autoFillMeta} className="bg-[var(--pawapro-gold)] text-[var(--pawapro-navy)] font-extrabold px-5 py-2 rounded-lg">試合情報を自動で入力</button>
+          <span className="text-xs text-zinc-600">①〜③の成績とスコアから、5問の文をまとめて作って保存します。</span>
+        </div>
+        {legacyComment?.trim() && (
+          <div className="rounded-lg bg-amber-50 border-2 border-amber-200 p-2 text-sm">
+            <p className="font-extrabold text-zinc-800">旧画面で書いた試合コメント</p>
+            <p className="text-zinc-700 whitespace-pre-wrap break-words">{legacyComment}</p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-4 items-end">
           <label className="block">
             <span className="text-sm font-bold text-zinc-700">献上点(Satta)</span>
