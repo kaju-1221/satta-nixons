@@ -8,6 +8,7 @@ import {
 } from "@/lib/scraper/recruitments";
 import { publicEnv } from "@/lib/env";
 import { sendLineText, TS_TEAM_MAIN_URL } from "@/lib/line";
+import { insertRecruitmentIfNew } from "@/lib/recruitments-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,35 +41,17 @@ export async function GET(req: NextRequest) {
   };
   const newSaturdayRecruitments: Recruitment[] = [];
 
-  // 1. 選手成績 + リーグ順位の軽量同期 (10〜20秒)
-  try {
-    await importFromOfficial("light");
-    result.sync.ok = true;
-  } catch (e) {
-    result.sync.error = e instanceof Error ? e.message : String(e);
-  }
-
-  // 2. 対戦募集チェック (10秒以内)
+  // 1. 対戦募集チェック (10秒以内)
+  //    成績同期より先に実行する: 同期が長引いて 60 秒の上限で止まっても、募集の通知は必ず届くようにするため。
   try {
     const all = await fetchRecruitments();
     const active = filterActiveRecruitments(all);
     const supabase = getSupabaseAdminClient();
     for (const r of active) {
       result.recruitments.checked += 1;
-      const { data: existing } = await supabase
-        .from("recruitments")
-        .select("id")
-        .eq("game_date", r.game_date)
-        .eq("opponent_name", r.posting_team ?? "")
-        .limit(1);
-      if (existing && existing.length > 0) continue;
-      await supabase.from("recruitments").insert({
-        game_date: r.game_date,
-        opponent_name: r.posting_team,
-        location: r.field,
-        source_url: `${publicEnv.siteUrl}/recruitments`,
-        raw_html: JSON.stringify(r),
-      });
+      // 日付・募集チーム・開始時刻・球場がすべて同じものだけを重複とみなす
+      const isNew = await insertRecruitmentIfNew(supabase, r);
+      if (!isNew) continue;
       result.recruitments.inserted += 1;
       if (r.is_saturday) {
         await supabase.from("notifications").insert({
@@ -86,7 +69,7 @@ export async function GET(req: NextRequest) {
     result.recruitments.error = e instanceof Error ? e.message : String(e);
   }
 
-  // 2.5. LINE 通知: 新規土曜募集があれば 1 メッセージにまとめて送信
+  // 2. LINE 通知: 新規土曜募集があれば 1 メッセージにまとめて送信
   if (newSaturdayRecruitments.length > 0) {
     try {
       const lines = newSaturdayRecruitments.map((r) => {
@@ -104,7 +87,15 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 3. 成績入力リマインド (5秒以内)
+  // 3. 選手成績 + リーグ順位の軽量同期 (10〜20秒)
+  try {
+    await importFromOfficial("light");
+    result.sync.ok = true;
+  } catch (e) {
+    result.sync.error = e instanceof Error ? e.message : String(e);
+  }
+
+  // 4. 成績入力リマインド (5秒以内)
   try {
     const supabase = getSupabaseAdminClient();
     const today = new Date();

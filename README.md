@@ -31,9 +31,12 @@
 
 | Cron | 時刻 (JST) | 内容 |
 |---|---|---|
-| `/api/cron/sync-players` | **毎朝3:00** | 選手プロフィール・成績・順位を公式から同期 |
-| `/api/cron/stats-reminder` | 毎朝7:00 | 過去3日以内の試合で成績未入力なら通知 |
-| `/api/cron/check-recruitments` | **朝10:30** | 対戦募集をスクレイピング・土曜開催を通知 |
+| `/api/cron/sync-players` | **毎朝11:00**(`vercel.json` の `0 2 * * *` = UTC 2:00) | 1つにまとめた定時処理。①対戦募集の取得と保存 → ②新しい土曜募集を LINE に通知 → ③選手成績・順位の軽量同期 → ④成績入力リマインド の順に実行 |
+
+- Vercel Hobby の制限(1日2回・60秒)のため、Cron は `sync-players` の1本だけです。`stats-reminder`・`check-recruitments` は手動実行用に残しています
+- 募集の取得と LINE 通知を成績同期より**先**に実行します(同期が長引いて60秒で止まっても、募集の通知は届くようにするため)
+- 対戦募集の重複チェックは「日付・募集チーム・開始時刻・球場」がすべて同じときだけ重複とみなします(同じチームが同じ日に時間や球場を変えて出した募集も通知されます。追加の SQL は不要)
+- 選手プロフィールの個別取得(紹介文・守備位置、約5分)は `/players` の「公式から同期」ボタンから手動で行います
 
 ---
 
@@ -117,7 +120,7 @@ gh repo create satta-nixons --private --source=. --push
 
 - Supabase の **Authentication → URL Configuration** に Vercel ドメインを追加
 - `NEXT_PUBLIC_SITE_URL` を Vercel ドメインに更新 → 再デプロイ
-- Vercel ダッシュボード → **Cron Jobs** に 3 つのジョブが自動登録されているか確認
+- Vercel ダッシュボード → **Cron Jobs** に `/api/cron/sync-players` が登録されているか確認
 
 ### 4. プラン選択(重要)
 
